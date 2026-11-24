@@ -565,7 +565,7 @@ function renderCalendar(){
     <div class="cal-grid mb-1">${['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'].map(d=>`<span class="cal-dow">${d}</span>`).join('')}</div>
     <div class="cal-grid">${cells}</div>
     <div class="mt-4 pt-3" style="border-top:1px solid var(--border-c)">
-      <p class="text-sm font-medium mb-1" style="text-transform:capitalize">${fmtDay(calSel)}</p>
+      <div class="flex items-center justify-between gap-2 mb-1"><p class="text-sm font-medium" style="text-transform:capitalize">${fmtDay(calSel)}</p><button class="btn-soft" style="padding:.25rem .7rem;font-size:.75rem" onclick="exportarLista()">Exportar lista</button></div>
       ${selEvs.map(e=>`<div class="hub-row"><i class="dot" style="background:${EVENT_COLORS[e.tipo]||EVENT_COLORS.otro}"></i>
         <span style="flex:1">${esc(e.titulo)} <span class="text-xs" style="color:var(--text-soft)">${EVENT_TYPES[e.tipo]||''}${e.nota?': '+esc(e.nota):''}</span></span>
         ${e.auto?'':`<button class="text-xs" style="color:var(--danger)" onclick="delEvento('${e.id}')">eliminar</button>`}</div>`).join('')
@@ -607,6 +607,119 @@ function renderAlerts(){
   if(porVencer.length) rows.unshift(row('#3f6b8a', porVencer.length+(porVencer.length===1?' curso/certificado vence':' cursos/certificados vencen')+' en 30 días', 'agenda'));
   el.innerHTML = `<p class="chart-title">Requiere atención</p>` + (rows.join('') || '<p class="text-xs" style="color:var(--text-soft)">Todo en orden.</p>');
 }
+
+// ---- Exportar lista de pendientes / notas del calendario ----
+let expEst = null;
+const NEGOCIO = "D'Casa Angel's Bakery";
+function expRango(d,h){ const out=[]; const a=new Date(d+'T00:00:00'), b=new Date(h+'T00:00:00'); for(let x=new Date(a); x<=b && out.length<366; x.setDate(x.getDate()+1)) out.push(ymd(x)); return out; }
+function expArmar(){
+  const {desde,hasta,inc} = expEst;
+  const dias = [];
+  const evs = allEventos().filter(e=>e.fecha>=desde && e.fecha<=hasta);
+  const porDia = {}; evs.forEach(e=>{ (porDia[e.fecha]=porDia[e.fecha]||[]).push(e); });
+  Object.keys(porDia).sort().forEach(f=>{
+    const items = porDia[f].filter(e=> e.auto ? inc.prod : inc.eventos).map(e=>({txt:e.titulo, sub:[EVENT_TYPES[e.tipo]||'', e.nota||''].filter(Boolean).join(' · '), hecho:!!e.usado}));
+    if(items.length) dias.push({fecha:f, items});
+  });
+  const cobrar = !inc.cobrar ? [] : hubData.ventas.filter(v=>(v.estado==='pendiente' || (v.estado==='venta' && !v.pagado)) && (v.fecha||'')<=hasta).sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||''))
+    .map(v=>({txt:(v.cliente||'Sin nombre')+' · '+money(v.monto), sub:fmtDayShort(String(v.fecha||'').slice(0,10))+(v.estado==='pendiente'?' · pendiente':' · sin marcar pagada')}));
+  const compras = !inc.compras ? [] : inventarioBajo(hubData.insumos, hubData.producciones, hubData.sabores).map(i=>({txt:'Comprar '+i.nombre, sub:i.dondeCompra||''}));
+  return {dias, cobrar, compras};
+}
+function expTexto(){
+  const {desde,hasta} = expEst; const D = expArmar();
+  const L = [];
+  L.push('LISTA DE PENDIENTES · '+NEGOCIO);
+  L.push(desde===hasta ? fmtDay(desde) : 'Del '+fmtDay(desde)+' al '+fmtDay(hasta));
+  L.push('');
+  D.dias.forEach(d=>{ L.push(fmtDay(d.fecha).toUpperCase()); d.items.forEach(i=>L.push((i.hecho?'☑ ':'☐ ')+i.txt+(i.sub?' ('+i.sub+')':''))); L.push(''); });
+  if(D.cobrar.length){ L.push('POR COBRAR'); D.cobrar.forEach(i=>L.push('☐ '+i.txt+' ('+i.sub+')')); L.push(''); }
+  if(D.compras.length){ L.push('INSUMOS POR COMPRAR'); D.compras.forEach(i=>L.push('☐ '+i.txt+(i.sub?' ('+i.sub+')':''))); L.push(''); }
+  if(!D.dias.length && !D.cobrar.length && !D.compras.length) L.push('No hay nada para esas fechas.');
+  return L.join('\n').trim()+'\n';
+}
+function expHtmlLista(){
+  const D = expArmar();
+  const sec = (tit, items)=>`<div style="margin-top:.9rem"><p class="qlbl" style="margin:0 0 .3rem;text-transform:capitalize">${esc(tit)}</p>${items.map(i=>`<label style="display:flex;gap:.55rem;align-items:flex-start;padding:.3rem 0;font-size:.92rem"><span style="width:16px;height:16px;border:1.5px solid var(--text-soft);border-radius:4px;flex:none;margin-top:2px;${i.hecho?'background:var(--text-soft)':''}"></span><span>${esc(i.txt)}${i.sub?` <span style="color:var(--text-soft);font-size:.8rem">${esc(i.sub)}</span>`:''}</span></label>`).join('')}</div>`;
+  let h = D.dias.map(d=>sec(fmtDay(d.fecha), d.items)).join('');
+  if(D.cobrar.length) h += sec('Por cobrar', D.cobrar);
+  if(D.compras.length) h += sec('Insumos por comprar', D.compras);
+  return h || '<p class="text-sm" style="color:var(--text-soft);margin-top:.8rem">No hay nada para esas fechas. Cambia el rango o agrega eventos al calendario.</p>';
+}
+function expPintar(){
+  const ov = document.getElementById('expOverlay'); if(!ov) return;
+  const {desde,hasta,inc} = expEst;
+  const chk = (k,l)=>`<button class="qchip ${inc[k]?'on':''}" onclick="expInc('${k}')">${inc[k]?'✓ ':''}${l}</button>`;
+  const hoy = ymd(new Date());
+  const rango = (l,d,h)=>`<button class="qchip ${desde===d&&hasta===h?'on':''}" onclick="expSetRango('${d}','${h}')">${l}</button>`;
+  const dow = (new Date(calSel+'T00:00:00').getDay()+6)%7; const lun = new Date(calSel+'T00:00:00'); lun.setDate(lun.getDate()-dow); const dom = new Date(lun); dom.setDate(dom.getDate()+6);
+  const y = +calSel.slice(0,4), m = +calSel.slice(5,7)-1;
+  ov.querySelector('.qsheet').innerHTML = `
+    <div class="flex justify-between items-center"><h3>Exportar lista</h3><button class="qchip" onclick="cerrarExp()">✕</button></div>
+    <p class="qlbl">Fechas</p>
+    <div class="qchips">${rango('Día elegido',calSel,calSel)}${rango('Hoy',hoy,hoy)}${rango('Esa semana',ymd(lun),ymd(dom))}${rango('Próximos 7 días',hoy,ymd(new Date(Date.now()+6*86400000)))}${rango('Ese mes',y+'-'+pad2(m+1)+'-01',ymd(new Date(y,m+1,0)))}</div>
+    <div class="grid grid-cols-2 gap-2 mt-2 text-sm"><label class="text-xs" style="color:var(--text-soft)">Desde<input type="date" value="${desde}" onchange="expFecha('desde',this.value)"></label><label class="text-xs" style="color:var(--text-soft)">Hasta<input type="date" value="${hasta}" onchange="expFecha('hasta',this.value)"></label></div>
+    <p class="qlbl">Incluir</p>
+    <div class="qchips">${chk('eventos','Eventos y notas')}${chk('prod','Producciones')}${chk('cobrar','Por cobrar')}${chk('compras','Insumos por comprar')}</div>
+    <p class="qlbl">Vista previa</p>
+    <div style="border:1px solid var(--border-c);border-radius:.6rem;padding:.2rem .9rem .8rem;background:var(--card-bg);max-height:34vh;overflow:auto">${expHtmlLista()}</div>
+    <div class="qchips" style="margin-top:1rem">
+      <button class="qchip on" onclick="expCopiar()">Copiar texto</button>
+      <button class="qchip" onclick="expCompartir()">Compartir</button>
+      <button class="qchip" onclick="expDescargar()">Descargar .txt</button>
+      <button class="qchip" onclick="expImprimir()">Imprimir / PDF</button>
+      <button class="qchip" onclick="expIcs()">Al calendario (.ics)</button>
+    </div>
+    <p class="text-xs mt-2" style="color:var(--text-soft)">El texto copiado se pega bien en WhatsApp, notas o correo.</p>`;
+}
+window.exportarLista = ()=>{
+  expEst = {desde:calSel, hasta:calSel, inc:{eventos:true, prod:true, cobrar:false, compras:false}};
+  let ov = document.getElementById('expOverlay');
+  if(!ov){ ov = document.createElement('div'); ov.id='expOverlay'; ov.className='qover'; ov.innerHTML='<div class="qsheet"></div>'; ov.onclick = e=>{ if(e.target===ov) cerrarExp(); }; document.body.appendChild(ov); }
+  expPintar();
+};
+window.cerrarExp = ()=>{ const o=document.getElementById('expOverlay'); if(o) o.remove(); expEst=null; };
+window.expSetRango = (d,h)=>{ expEst.desde=d; expEst.hasta=h; expPintar(); };
+window.expFecha = (k,v)=>{ if(!v) return; expEst[k]=v; if(expEst.hasta<expEst.desde){ if(k==='desde') expEst.hasta=v; else expEst.desde=v; } expPintar(); };
+window.expInc = k=>{ expEst.inc[k]=!expEst.inc[k]; expPintar(); };
+window.expCopiar = async()=>{
+  const txt = expTexto();
+  try{ await navigator.clipboard.writeText(txt); toast('Lista copiada. Pégala donde quieras.', {tipo:'ok'}); }
+  catch(e){ const ta=document.createElement('textarea'); ta.value=txt; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); toast('Lista copiada.', {tipo:'ok'}); }catch(_){ toast('No pude copiar automáticamente.', {tipo:'warn'}); } ta.remove(); }
+};
+window.expCompartir = async()=>{
+  const txt = expTexto();
+  if(navigator.share){ try{ await navigator.share({title:'Lista de pendientes', text:txt}); }catch(e){} }
+  else expCopiar();
+};
+function expArchivo(nombre, contenido, tipo){
+  const url = URL.createObjectURL(new Blob([contenido], {type:tipo+';charset=utf-8'}));
+  const a = document.createElement('a'); a.href=url; a.download=nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 2000);
+}
+window.expDescargar = ()=>{ expArchivo('pendientes-'+expEst.desde+(expEst.hasta!==expEst.desde?'_a_'+expEst.hasta:'')+'.txt', expTexto(), 'text/plain'); };
+window.expImprimir = ()=>{
+  const D = expArmar();
+  const sec = (tit, items)=>`<h2>${esc(tit)}</h2>${items.map(i=>`<div class="it"><span class="bx"></span><span>${esc(i.txt)}${i.sub?` <small>${esc(i.sub)}</small>`:''}</span></div>`).join('')}`;
+  let body = D.dias.map(d=>sec(fmtDay(d.fecha), d.items)).join('');
+  if(D.cobrar.length) body += sec('Por cobrar', D.cobrar);
+  if(D.compras.length) body += sec('Insumos por comprar', D.compras);
+  if(!body) body = '<p>No hay nada para esas fechas.</p>';
+  const f = document.createElement('iframe'); f.style.cssText='position:fixed;width:0;height:0;border:0;right:0;bottom:0';
+  f.srcdoc = `<!doctype html><meta charset="utf-8"><title>Lista de pendientes</title><style>body{font-family:Georgia,serif;color:#241206;margin:28px}h1{font-size:20px;margin:0}p.s{margin:2px 0 14px;color:#6b4a2b}h2{font-size:14px;text-transform:capitalize;border-bottom:1px solid #b79b80;padding-bottom:3px;margin:18px 0 6px}.it{display:flex;gap:10px;padding:4px 0;font-size:14px}.bx{width:14px;height:14px;border:1.5px solid #6b4a2b;border-radius:3px;flex:none;margin-top:2px}small{color:#6b4a2b}</style><h1>Lista de pendientes · ${esc(NEGOCIO)}</h1><p class="s">${esc(expEst.desde===expEst.hasta?fmtDay(expEst.desde):'Del '+fmtDay(expEst.desde)+' al '+fmtDay(expEst.hasta))}</p>${body}`;
+  f.onload = ()=>{ try{ f.contentWindow.focus(); f.contentWindow.print(); }catch(e){ toast('No pude abrir la impresión. Usa Descargar .txt.', {tipo:'warn'}); } setTimeout(()=>f.remove(), 60000); };
+  document.body.appendChild(f);
+};
+window.expIcs = ()=>{
+  const {desde,hasta,inc} = expEst;
+  const evs = allEventos().filter(e=>e.fecha>=desde && e.fecha<=hasta && (e.auto?inc.prod:inc.eventos));
+  if(!evs.length){ toast('No hay eventos en esas fechas para llevar al calendario.', {tipo:'warn'}); return; }
+  const esc2 = s=>String(s||'').replace(/\\/g,'\\\\').replace(/;/g,'\;').replace(/,/g,'\\,').replace(/\n/g,'\\n');
+  const sig = k=>{ const d=new Date(k+'T00:00:00'); d.setDate(d.getDate()+1); return ymd(d).replace(/-/g,''); };
+  const L = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//DCasa Gestor//ES','CALSCALE:GREGORIAN'];
+  evs.forEach((e,i)=>L.push('BEGIN:VEVENT','UID:'+(e.id||i)+'@dcasagestor','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z','DTSTART;VALUE=DATE:'+e.fecha.replace(/-/g,''),'DTEND;VALUE=DATE:'+sig(e.fecha),'SUMMARY:'+esc2(e.titulo),'DESCRIPTION:'+esc2([EVENT_TYPES[e.tipo]||'',e.nota||''].filter(Boolean).join(' · ')),'END:VEVENT'));
+  L.push('END:VCALENDAR');
+  expArchivo('calendario-'+desde+'.ics', L.join('\r\n'), 'text/calendar');
+};
 
 window.calPick = (key, jump) => {
   calSel = key;
@@ -871,7 +984,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '11nov-g';
+const APP_VERSION = '24nov-a';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
