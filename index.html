@@ -984,7 +984,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '24nov-a';
+const APP_VERSION = '26nov-a';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -2239,9 +2239,46 @@ RENDERERS.equipo = async function(){
     try{ await docSet('vendedores', id, {...d, pagos}); renderVendedores(); }catch(e){}
   };
 
-  function renderMarketing(){
-    document.getElementById('eqSub').innerHTML = `<div class="card p-3 text-sm" style="color:var(--text-soft)">Sección de marketing — pendiente de definir.</div>`;
+  let mkEdit = null;
+  async function renderMarketing(){
+    const camps = (await colGet('marketing')).sort((a,b)=>String(b.fecha||'').localeCompare(String(a.fecha||'')));
+    const hoy = new Date().toISOString().slice(0,10), mes = hoy.slice(0,7);
+    const total = camps.reduce((s,c)=>s+num(c.monto),0), totMes = camps.filter(c=>String(c.fecha||'').startsWith(mes)).reduce((s,c)=>s+num(c.monto),0);
+    const e = camps.find(c=>c.id===mkEdit) || {};
+    const porFac = {}; camps.forEach(c=>{ const k=c.facilitador||'Sin facilitador'; porFac[k]=(porFac[k]||0)+num(c.monto); });
+    document.getElementById('eqSub').innerHTML = `
+      <div class="grid grid-cols-2 gap-3 mb-3">
+        <div class="card p-3"><p class="text-xs" style="color:var(--text-soft)">Pagado este mes</p><p class="text-xl font-bold">${money(totMes)}</p></div>
+        <div class="card p-3"><p class="text-xs" style="color:var(--text-soft)">Total en campañas (${camps.length})</p><p class="text-xl font-bold">${money(total)}</p></div>
+      </div>
+      <div class="card p-3 mb-3">
+        <p class="font-semibold text-sm mb-2">${mkEdit?'Editar campaña':'Agregar campaña'}</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
+          <label class="text-xs" style="color:var(--text-soft)">Nombre de la campaña<input id="mk_nombre" placeholder="Ej. Preventa navideña" value="${esc(e.nombre||'')}"></label>
+          <label class="text-xs" style="color:var(--text-soft)">Facilitador (a quién le pagaste)<input id="mk_fac" placeholder="Ej. Fotógrafa Ana" value="${esc(e.facilitador||'')}"></label>
+          <label class="text-xs" style="color:var(--text-soft)">Cuánto pagaste $<input id="mk_monto" type="number" inputmode="decimal" min="0" value="${e.monto??''}"></label>
+          <label class="text-xs" style="color:var(--text-soft)">Fecha de pago<input id="mk_fecha" type="date" value="${esc(e.fecha||hoy)}"></label>
+          <label class="text-xs sm:col-span-2" style="color:var(--text-soft)">Qué abarca<textarea id="mk_desc" rows="3" placeholder="Ej. 10 fotos de producto, 2 reels y diseño de la publicación de preventa">${esc(e.descripcion||'')}</textarea></label>
+        </div>
+        <div class="flex gap-2 mt-2"><button class="btn-primary px-3 py-1.5 text-sm" onclick="guardarCampana()">${mkEdit?'Guardar cambios':'Agregar campaña'}</button>${mkEdit?`<button class="btn-soft px-3 py-1.5 text-sm" onclick="cancelarCampana()">Cancelar</button>`:''}</div>
+      </div>
+      ${Object.keys(porFac).length>1?`<p class="text-xs mb-2" style="color:var(--text-soft)">Por facilitador: ${Object.entries(porFac).sort((a,b)=>b[1]-a[1]).map(([k,v])=>esc(k)+' '+money(v)).join(' · ')}</p>`:''}
+      <div class="space-y-2">${camps.map(c=>`<div class="card p-3">
+        <div class="flex justify-between gap-2 items-start"><div style="min-width:0"><p class="font-semibold text-sm">${esc(c.nombre||'Sin nombre')}</p><p class="text-xs" style="color:var(--text-soft)">${esc(c.facilitador||'Sin facilitador')} · ${esc(c.fecha||'')}</p></div><p class="font-bold">${money(c.monto)}</p></div>
+        ${c.descripcion?`<p class="text-sm mt-1" style="white-space:pre-wrap">${esc(c.descripcion)}</p>`:''}
+        <div class="flex gap-3 mt-2 text-xs"><button style="color:var(--accent)" onclick="editarCampana('${c.id}')">Editar</button><button style="color:var(--danger)" onclick="borrarCampana('${c.id}')">Borrar</button></div>
+      </div>`).join('') || vacio('📣','Sin campañas','Agrega lo que pagas por contenido: cuánto, qué abarca y quién lo hizo.','','')}</div>`;
   }
+  window.guardarCampana = async()=>{
+    const v = id=>document.getElementById(id).value;
+    const nombre = v('mk_nombre').trim(), monto = num(v('mk_monto'));
+    if(!nombre){ alert('Escribe el nombre de la campaña.'); return; }
+    if(!monto){ alert('Escribe cuánto pagaste.'); return; }
+    try{ await docSet('marketing', mkEdit || uid(), {nombre, facilitador:v('mk_fac').trim(), monto, fecha:v('mk_fecha'), descripcion:v('mk_desc').trim()}); toast(mkEdit?'Campaña actualizada':'Campaña agregada',{tipo:'ok'}); mkEdit=null; renderMarketing(); }catch(e){}
+  };
+  window.editarCampana = id=>{ mkEdit=id; renderMarketing().then(()=>document.getElementById('mk_nombre')?.scrollIntoView({behavior:'smooth',block:'center'})); };
+  window.cancelarCampana = ()=>{ mkEdit=null; renderMarketing(); };
+  window.borrarCampana = async id=>{ if(!confirm('¿Borrar esta campaña?')) return; try{ await docDelete('marketing', id); if(mkEdit===id) mkEdit=null; renderMarketing(); }catch(e){} };
 };
 
 // ---- INVENTARIO ----
