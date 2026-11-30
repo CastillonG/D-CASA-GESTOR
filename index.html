@@ -492,6 +492,21 @@ const CERTIFICADOS = [
   {id:'cert_05', fecha:'2027-04-24', titulo:'Vence: Consultoría en Análisis de Datos', nota:'Dakribos (Arian Milanes) · 2 h sobre datos y mercado · valor $800 por persona'},
   {id:'cert_07', fecha:'2027-04-24', titulo:'Vence: Coaching en Negocios Conscientes', nota:'Ana Lourdes Vega · 5 h para el líder o el equipo · valor $6,000'},
 ];
+// Ventas de noviembre 2026 (ids nov2026_*): se cargan solas una vez, sin tocar las que ya existan.
+let _ventasNovSembrado = false;
+async function sembrarVentasNov2026(){
+  if(_ventasNovSembrado) return false; _ventasNovSembrado = true;
+  const db = await ensureDB(); if(!db) return false;
+  try{
+    const config = await colGet('config');
+    if(config.some(d=>d.id==='seedVentasNov2026')) return false;     // ya se cargaron (respeta si borraste alguna)
+    const existentes = new Set(hubData.ventas.map(v=>v.id));
+    const nuevas = VENTAS_INICIALES.filter(v=>String(v.id).startsWith('nov2026_') && !existentes.has(v.id));
+    for(const v of nuevas){ const {id, ...d} = v; await db.collection('ventas').doc(id).set(d); hubData.ventas.push({id, ...d}); }
+    await db.collection('config').doc('seedVentasNov2026').set({fecha:new Date().toISOString(), agregadas:nuevas.length});
+    return nuevas.length>0;
+  }catch(e){ console.error('No se pudieron cargar las ventas de noviembre', e); _ventasNovSembrado = false; return false; }
+}
 let _certSembrado = false;
 async function sembrarCertificados(){
   if(_certSembrado) return false; _certSembrado = true;
@@ -518,6 +533,7 @@ async function refreshHub(){
   ]);
   hubData = {ventas, insumos, eventos, producciones, sabores};
   await sembrarCertificados();
+  await sembrarVentasNov2026();
   if(!document.getElementById('hubKpis')) return; // el usuario ya navegó a otra sección
   renderHubKpis(); renderCalendar(); renderUpcoming(); renderAlerts();
 }
@@ -525,9 +541,9 @@ async function refreshHub(){
 function renderHubKpis(){
   const el = document.getElementById('hubKpis'); if(!el) return;
   const hoy = ymd(new Date()), mes = hoy.slice(0,7), en7 = ymd(new Date(Date.now()+7*86400000));
-  const vv = hubData.ventas.filter(v=>v.estado==='venta');
+  const vv = hubData.ventas.filter(v=>v.estado==='venta' || v.estado==='pendiente');   // pendiente = vendida pero sin pagar
   const totalMes = vv.filter(v=>(v.fecha||'').slice(0,7)===mes).reduce((a,v)=>a+num(v.monto),0);
-  const porCobrar = vv.filter(v=>!v.pagado).reduce((a,v)=>a+num(v.monto),0);
+  const porCobrar = vv.filter(v=>v.estado==='pendiente' || !v.pagado).reduce((a,v)=>a+num(v.monto),0);
   const bajos = inventarioBajo(hubData.insumos, hubData.producciones, hubData.sabores).length;
   const prox = allEventos().filter(e=>e.fecha>=hoy && e.fecha<=en7).length;
   el.innerHTML = `
@@ -985,7 +1001,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '30nov-a';
+const APP_VERSION = '30nov-b';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -1182,7 +1198,7 @@ RENDERERS.dashboard = async function(){
     </div>`;
   applyChartDefaults();
   const ventas = await colGet('ventas');
-  const validas = ventas.filter(v=>v.estado==='venta');
+  const validas = ventas.filter(v=>v.estado==='venta' || v.estado==='pendiente');
 
   // KPIs
   const mesActual = new Date().toISOString().slice(0,7);
@@ -1192,7 +1208,7 @@ RENDERERS.dashboard = async function(){
   const bySaborCantKPI = {};
   validas.forEach(v=>ventaItems(v).forEach(i=>{ if(!i.sabor) return; bySaborCantKPI[i.sabor]=(bySaborCantKPI[i.sabor]||0)+(num(i.piezas)||1); }));
   const topSabor = Object.entries(bySaborCantKPI).sort((a,b)=>b[1]-a[1])[0];
-  const pendientes = ventas.filter(v=>v.estado==='venta' && !v.pagado).length;
+  const pendientes = ventas.filter(v=>v.estado==='pendiente' || (v.estado==='venta' && !v.pagado)).length;
   document.getElementById('kpiRow').innerHTML = `
     <div class="kpi"><p class="lbl">Ventas este mes</p><p class="val">${money(totalMes)}</p></div>
     <div class="kpi"><p class="lbl">Ticket promedio</p><p class="val">${money(ticketProm)}</p></div>
@@ -2408,7 +2424,7 @@ async function clientesDesdeRegistros(){
 }
 RENDERERS.clientes = async function(){
   const [clientes, nuevos, ventas] = await Promise.all([colGet('clientes'), clientesDesdeRegistros(), colGet('ventas')]);
-  const stats = {}; ventas.filter(v=>v.estado==='venta').forEach(v=>{ const k=nkey(v.cliente); const o=stats[k]=stats[k]||{n:0,monto:0}; o.n++; o.monto+=num(v.monto); });
+  const stats = {}; ventas.filter(v=>v.estado==='venta' || v.estado==='pendiente').forEach(v=>{ const k=nkey(v.cliente); const o=stats[k]=stats[k]||{n:0,monto:0}; o.n++; o.monto+=num(v.monto); });
   clientes.sort((a,b)=>(stats[nkey(b.nombre)]?.monto||0)-(stats[nkey(a.nombre)]?.monto||0));
   $view.innerHTML = `<h2 class="text-lg font-bold mb-3">Clientes / puntos de venta</h2>
     ${nuevos.length>0 ? `<div class="card p-3 mb-3 flex items-center justify-between gap-3 flex-wrap"><p class="text-sm">Hay <b>${nuevos.length}</b> clientes en tus registros de ventas y producciones que aún no están aquí.</p><button class="btn-primary" onclick="cargarClientesRegistros()">Agregarlos</button></div>` : ''}
