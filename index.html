@@ -362,6 +362,7 @@
   details.card > summary{ list-style:none; min-height:36px; display:flex; align-items:center; }
   details.card > summary::before{ content:'▸'; margin-right:.5rem; color:var(--accent); transition:transform .15s; }
   details.card[open] > summary::before{ transform:rotate(90deg); }
+  .badge-est{ display:inline-block; font-size:.68rem; font-weight:600; padding:1px 6px; border-radius:999px; background:color-mix(in srgb, var(--accent) 18%, transparent); color:var(--accent); vertical-align:middle; }
 </style>
 </head>
 <body class="min-h-screen">
@@ -1294,7 +1295,7 @@ RENDERERS.insumos = async function(){
           <input id="i_link" placeholder="Link (opcional)">
           <input id="i_costo" type="number" step="any" placeholder="Costo $">
           <input id="i_cant" type="number" step="any" placeholder="Cant. (num.)">
-          <select id="i_unidad"><option value="g">gramos</option><option value="kg">kg</option><option value="ml">ml</option><option value="l">litros</option><option value="pza">pieza</option></select>
+          <select id="i_unidad"><option value="g">gramos</option><option value="kg">kg</option><option value="ml">ml</option><option value="l">litros</option><option value="pza">pieza</option><option value="caja">caja</option></select>
         </div>
         <div class="flex gap-2 mt-2">
           <button class="btn-primary px-3 py-1.5 text-sm" id="i_btn" onclick="addInsumo()">Agregar</button>
@@ -2281,6 +2282,73 @@ RENDERERS.equipo = async function(){
   window.borrarCampana = async id=>{ if(!confirm('¿Borrar esta campaña?')) return; try{ await docDelete('marketing', id); if(mkEdit===id) mkEdit=null; renderMarketing(); }catch(e){} };
 };
 
+// ---- CONTEO FÍSICO (30 nov 2026, sacado de fotos) ----
+// est:true = cantidad estimada (no se contó pieza por pieza o falta confirmar peso/tamaño).
+// Si el insumo no existe con ese nombre, se crea con los datos de "nuevo".
+const CONTEO_FISICO = {fecha:'2026-11-30', etiqueta:'30 nov 2026', items:[
+  {nombre:'Huevos', existencia:33, est:false, nota:'33 pzs contadas'},
+  {nombre:'Mantequilla Costco', existencia:1812, est:false, nota:'Kirkland sin sal: 1 caja 4×453 g'},
+  {nombre:'Mantequilla', existencia:5272, est:true, nota:"Gloria y Member's (se usan igual). Member's sin sal ~4,872 g: 4 cajas de 1 kg + 1 caja de 1/2 kg + bolsa abierta ~372 g. Gloria con sal ~400 g: 4 barras de 90 g + 1 pedazo"},
+  {nombre:'Chispas de Chocolate Cafe', existencia:2622, est:false, nota:'Alpezzi 1 kg: 2 bolsas + 1 de 622 g'},
+  {nombre:'Reeses', existencia:60, est:true, nota:"Reese's Shapes navideños, ~60 pzs"},
+  {nombre:'M&M', existencia:1035, est:true, nota:"Navideños: 3 cajitas de 87.9 g + frasco de 771 g brutos (con frasco, el neto es un poco menos)"},
+  {nombre:"Esferas de galleta Member's", existencia:6, est:true, nota:'6 cajas + ~12 piezas sueltas',
+    nuevo:{unidad:'caja', cantidadPresentacion:1, costo:0, dondeCompra:'City Club', link:''}},
+  {nombre:'Mazapan', existencia:25, est:true, nota:'De la Rosa chico, ~25 pzs'},
+  {nombre:'Oreo', existencia:23, est:true, nota:'~23 galletas en paquete abierto de 307.8 g'},
+  {nombre:'Galletas maria', existencia:765, est:true, nota:'Gamesa: 4 rollos + 1 empezado (calculado a 170 g por rollo)'},
+  {nombre:'Bombon Bianchi', existencia:800, est:true, nota:'2 bolsas, peso sin confirmar (calculado a 400 g c/u)'},
+  {nombre:'Bolsas de Celofan Chicas', existencia:900, est:true, nota:'Celofán 10×15 cm: ~9 paquetes de 100'},
+  {nombre:'Bolsas de Celofan Grande', existencia:700, est:true, nota:'Celofán 12×20 cm: ~7 paquetes de 100'},
+  {nombre:'Bolsas Reyma 25x35', existencia:19, est:false, nota:'19 pzs contadas',
+    nuevo:{unidad:'pza', cantidadPresentacion:1, costo:0, dondeCompra:'', link:''}},
+  {nombre:'Bolsas de papel 1 kg', existencia:125, est:true, nota:'Paquete de 1,225 g: entre 100 y 150 pzs (8 a 12 g c/u). Pesar 10 para el dato exacto',
+    nuevo:{unidad:'pza', cantidadPresentacion:100, costo:0, dondeCompra:'', link:''}},
+  {nombre:'Harina de trigo Los Gallos', existencia:8000, est:true, nota:'3 bolsas Los Gallos + 1 Great Value 2 kg (calculado a 2 kg por bolsa)'},
+  {nombre:'Azucar Estandar', existencia:6000, est:true, nota:'~3 bolsas de 2 kg'},
+  {nombre:'Azucar Mascabada', existencia:4000, est:false, nota:'Zulka 2 kg: 2 bolsas'},
+  {nombre:'Aceite Puro de Soya', existencia:5600, est:true, nota:'~7 botellas (calculado a 800 ml c/u)'},
+  {nombre:'Mantequilla de Mani', existencia:510, est:true, nota:'Crema de cacahuate Aladino: 1 frasco (tamaño sin confirmar)'},
+]};
+const _nomKey = n => String(n||'').trim().toLowerCase();
+// Plan del conteo: lo contado + los insumos en negativo que no se contaron (se ponen en 0, porque no puede haber existencia negativa).
+function planConteo(insumos){
+  const m = new Map(insumos.map(i=>[_nomKey(i.nombre), i]));
+  const contados = new Set(CONTEO_FISICO.items.map(c=>_nomKey(c.nombre)));
+  const plan = CONTEO_FISICO.items.map(c=>({...c, ins:m.get(_nomKey(c.nombre))}));
+  insumos.filter(i=>num(i.existencia)<0 && !contados.has(_nomKey(i.nombre))).forEach(i=>plan.push({
+    nombre:i.nombre, existencia:0, est:true, ins:i, aCero:true,
+    nota:'Estaba en '+i.existencia+' '+(i.unidad||'')+' (negativo). No se contó, se pone en 0: cuéntalo para el dato real'}));
+  return plan;
+}
+function conteoPendiente(insumos){
+  return planConteo(insumos).filter(c=>!c.ins || c.ins.fechaConteo!==CONTEO_FISICO.fecha);
+}
+window.verConteo = async()=>{
+  const plan = conteoPendiente(await colGet('insumos'));
+  const el = document.getElementById('conteoDet');
+  if(!el) return;
+  el.innerHTML = `<div class="scrollx mt-2"><table><thead><tr><th>Insumo</th><th>Antes</th><th>Conteo</th><th>Detalle</th></tr></thead><tbody>${
+    plan.map(c=>{ const i = c.ins; const u = i ? i.unidad : c.nuevo?.unidad;
+      return `<tr><td>${esc(c.nombre)}${i?'':' <span class="text-xs" style="color:var(--text-soft)">(nuevo)</span>'}</td>
+        <td${i&&num(i.existencia)<0?' style="color:var(--danger)"':''}>${i?esc(i.existencia??0)+' '+esc(i.unidad||''):'—'}</td>
+        <td><b>${c.est&&!c.aCero?'~':''}${c.existencia} ${esc(u||'')}</b>${c.est?' <span class="badge-est">'+(c.aCero?'sin contar':'estimado')+'</span>':''}</td>
+        <td class="text-xs">${esc(c.nota)}</td></tr>`; }).join('')
+  }</tbody></table></div>
+  <p class="text-xs mt-2" style="color:var(--text-soft)">Los demás insumos (por ejemplo la cocoa, que no se identificó en las fotos) se quedan como están.</p>
+  <button class="btn-primary mt-2" onclick="aplicarConteo()">Aplicar conteo</button>`;
+};
+window.aplicarConteo = async()=>{
+  const plan = conteoPendiente(await colGet('insumos'));
+  const lote = plan.map(c=>{
+    const i = c.ins;
+    const base = i ? (({id,...d})=>d)(i) : {nombre:c.nombre, presentacion:'', ...c.nuevo};
+    return {id: i ? i.id : uid(), ...base, existencia:c.existencia, estimado:!!c.est, notaConteo:c.nota, fechaConteo:CONTEO_FISICO.fecha};
+  });
+  if(await cargarLote('insumos', lote)) toast('Listo: inventario actualizado con el conteo del '+CONTEO_FISICO.etiqueta+'.', {tipo:'ok'});
+  RENDERERS.inventario();
+};
+
 // ---- INVENTARIO ----
 RENDERERS.inventario = async function(){
   const [insumos, producciones] = await Promise.all([colGet('insumos'), colGet('producciones')]);
@@ -2292,7 +2360,12 @@ RENDERERS.inventario = async function(){
     (s.insumosUsados||[]).forEach(u=>{ consumoTotal[u.insumoId]=(consumoTotal[u.insumoId]||0)+u.cantidad/(num(s.rinde)||1)*it.cantidad; });
   });});
   const nSemanas = Math.max(1, semanas.size);
+  const pend = conteoPendiente(insumos);
   $view.innerHTML = `<h2 class="text-lg font-bold mb-3">Inventario</h2>
+    ${pend.length ? `<div class="card p-3 mb-3"><div class="flex items-center justify-between gap-3 flex-wrap">
+      <p class="text-sm">Conteo físico del <b>${CONTEO_FISICO.etiqueta}</b>: <b>${pend.length}</b> insumos por actualizar. Revisa antes de aplicar.</p>
+      <button class="btn-primary" onclick="verConteo()">Revisar conteo</button></div><div id="conteoDet"></div></div>` : ''}
+    <p class="text-xs mb-2" style="color:var(--text-soft)"><span class="badge-est">estimado</span> = cantidad aproximada, falta contar o pesar para el dato exacto.</p>
     <div class="card p-3 scrollx"><table>
       <thead><tr><th>Insumo</th><th>Existencia</th><th>Consumo prom./semana</th><th>Safety stock (25%)</th><th>Recomendado comprar</th><th>Estado</th></tr></thead>
       <tbody>${insumos.map(i=>{
@@ -2301,8 +2374,8 @@ RENDERERS.inventario = async function(){
         const recomendado = Math.max(0, consProm - num(i.existencia));
         const bajo = num(i.existencia) < safety;
         return `<tr ${bajo?'style="background:rgba(192,57,43,.12)"':''}>
-          <td>${i.nombre}</td>
-          <td><input type="number" value="${i.existencia||0}" style="width:80px" onchange="updExistencia('${i.id}',this.value)"></td>
+          <td>${esc(i.nombre)}${i.estimado?' <span class="badge-est">estimado</span>':''}${i.notaConteo?`<div class="text-xs" style="color:var(--text-soft)">${esc(i.notaConteo)}</div>`:''}</td>
+          <td><input type="number" value="${i.existencia||0}" style="width:80px" onchange="updExistencia('${i.id}',this.value)"> <span class="text-xs">${esc(i.unidad||'')}</span></td>
           <td>${consProm.toFixed(1)} ${i.unidad}</td>
           <td>${safety.toFixed(1)} ${i.unidad}</td>
           <td>${recomendado.toFixed(1)} ${i.unidad}</td>
@@ -2312,7 +2385,8 @@ RENDERERS.inventario = async function(){
 };
 window.updExistencia = async(id, val)=>{
   const insumos = await colGet('insumos'); const ins = insumos.find(x=>x.id===id);
-  try{ await docSet('insumos', id, {...ins, existencia:num(val)}); }catch(e){}
+  const {id:_x, ...datos} = ins;
+  try{ await docSet('insumos', id, {...datos, existencia:num(val), estimado:false}); RENDERERS.inventario(); }catch(e){}
 };
 
 // ---- CLIENTES ----
