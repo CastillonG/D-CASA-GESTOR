@@ -2312,30 +2312,37 @@ const CONTEO_FISICO = {fecha:'2026-11-30', etiqueta:'30 nov 2026', items:[
   {nombre:'Mantequilla de Mani', existencia:510, est:true, nota:'Crema de cacahuate Aladino: 1 frasco (tamaño sin confirmar)'},
 ]};
 const _nomKey = n => String(n||'').trim().toLowerCase();
-function conteoPendiente(insumos){
+// Plan del conteo: lo contado + los insumos en negativo que no se contaron (se ponen en 0, porque no puede haber existencia negativa).
+function planConteo(insumos){
   const m = new Map(insumos.map(i=>[_nomKey(i.nombre), i]));
-  return CONTEO_FISICO.items.filter(c=>{ const i = m.get(_nomKey(c.nombre)); return !i || i.fechaConteo!==CONTEO_FISICO.fecha; });
+  const contados = new Set(CONTEO_FISICO.items.map(c=>_nomKey(c.nombre)));
+  const plan = CONTEO_FISICO.items.map(c=>({...c, ins:m.get(_nomKey(c.nombre))}));
+  insumos.filter(i=>num(i.existencia)<0 && !contados.has(_nomKey(i.nombre))).forEach(i=>plan.push({
+    nombre:i.nombre, existencia:0, est:true, ins:i, aCero:true,
+    nota:'Estaba en '+i.existencia+' '+(i.unidad||'')+' (negativo). No se contó, se pone en 0: cuéntalo para el dato real'}));
+  return plan;
+}
+function conteoPendiente(insumos){
+  return planConteo(insumos).filter(c=>!c.ins || c.ins.fechaConteo!==CONTEO_FISICO.fecha);
 }
 window.verConteo = async()=>{
-  const insumos = await colGet('insumos');
-  const m = new Map(insumos.map(i=>[_nomKey(i.nombre), i]));
+  const plan = conteoPendiente(await colGet('insumos'));
   const el = document.getElementById('conteoDet');
   if(!el) return;
   el.innerHTML = `<div class="scrollx mt-2"><table><thead><tr><th>Insumo</th><th>Antes</th><th>Conteo</th><th>Detalle</th></tr></thead><tbody>${
-    CONTEO_FISICO.items.map(c=>{ const i = m.get(_nomKey(c.nombre)); const u = i ? i.unidad : c.nuevo?.unidad;
+    plan.map(c=>{ const i = c.ins; const u = i ? i.unidad : c.nuevo?.unidad;
       return `<tr><td>${esc(c.nombre)}${i?'':' <span class="text-xs" style="color:var(--text-soft)">(nuevo)</span>'}</td>
-        <td>${i?esc(i.existencia??0)+' '+esc(i.unidad||''):'—'}</td>
-        <td><b>${c.est?'~':''}${c.existencia} ${esc(u||'')}</b>${c.est?' <span class="badge-est">estimado</span>':''}</td>
+        <td${i&&num(i.existencia)<0?' style="color:var(--danger)"':''}>${i?esc(i.existencia??0)+' '+esc(i.unidad||''):'—'}</td>
+        <td><b>${c.est&&!c.aCero?'~':''}${c.existencia} ${esc(u||'')}</b>${c.est?' <span class="badge-est">'+(c.aCero?'sin contar':'estimado')+'</span>':''}</td>
         <td class="text-xs">${esc(c.nota)}</td></tr>`; }).join('')
   }</tbody></table></div>
-  <p class="text-xs mt-2" style="color:var(--text-soft)">Los insumos que no aparecen aquí (por ejemplo la cocoa, que no se identificó en las fotos) se quedan como están.</p>
+  <p class="text-xs mt-2" style="color:var(--text-soft)">Los demás insumos (por ejemplo la cocoa, que no se identificó en las fotos) se quedan como están.</p>
   <button class="btn-primary mt-2" onclick="aplicarConteo()">Aplicar conteo</button>`;
 };
 window.aplicarConteo = async()=>{
-  const insumos = await colGet('insumos');
-  const m = new Map(insumos.map(i=>[_nomKey(i.nombre), i]));
-  const lote = CONTEO_FISICO.items.map(c=>{
-    const i = m.get(_nomKey(c.nombre));
+  const plan = conteoPendiente(await colGet('insumos'));
+  const lote = plan.map(c=>{
+    const i = c.ins;
     const base = i ? (({id,...d})=>d)(i) : {nombre:c.nombre, presentacion:'', ...c.nuevo};
     return {id: i ? i.id : uid(), ...base, existencia:c.existencia, estimado:!!c.est, notaConteo:c.nota, fechaConteo:CONTEO_FISICO.fecha};
   });
