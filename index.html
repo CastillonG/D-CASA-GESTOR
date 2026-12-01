@@ -612,7 +612,7 @@ function renderAlerts(){
   const el = document.getElementById('alertsBox'); if(!el) return;
   const bajos = inventarioBajo(hubData.insumos, hubData.producciones, hubData.sabores);
   const sinCerrar = hubData.ventas.filter(v=>v.estado==='venta' && !v.pagado).length;
-  const pend = hubData.ventas.filter(esPorCobrar).length;
+  const pend = hubData.ventas.filter(v=>v.estado==='pendiente' && !v.pagado).length;
   const row = (color, txt, to) => `<button class="hub-row" onclick="go('${to}')"><i class="dot" style="background:${color}"></i><span>${txt}</span></button>`;
   const rows = [];
   bajos.slice(0,4).forEach(i=>rows.push(row('var(--danger)', 'Comprar '+esc(i.nombre), 'inventario')));
