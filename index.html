@@ -543,7 +543,7 @@ function renderHubKpis(){
   const hoy = ymd(new Date()), mes = hoy.slice(0,7), en7 = ymd(new Date(Date.now()+7*86400000));
   const vv = hubData.ventas.filter(v=>v.estado==='venta' || v.estado==='pendiente');   // pendiente = vendida pero sin pagar
   const totalMes = vv.filter(v=>(v.fecha||'').slice(0,7)===mes).reduce((a,v)=>a+num(v.monto),0);
-  const porCobrar = vv.filter(v=>v.estado==='pendiente' || !v.pagado).reduce((a,v)=>a+num(v.monto),0);
+  const porCobrar = vv.filter(esPorCobrar).reduce((a,v)=>a+num(v.monto),0);
   const bajos = inventarioBajo(hubData.insumos, hubData.producciones, hubData.sabores).length;
   const prox = allEventos().filter(e=>e.fecha>=hoy && e.fecha<=en7).length;
   el.innerHTML = `
@@ -612,7 +612,7 @@ function renderAlerts(){
   const el = document.getElementById('alertsBox'); if(!el) return;
   const bajos = inventarioBajo(hubData.insumos, hubData.producciones, hubData.sabores);
   const sinCerrar = hubData.ventas.filter(v=>v.estado==='venta' && !v.pagado).length;
-  const pend = hubData.ventas.filter(v=>v.estado==='pendiente').length;
+  const pend = hubData.ventas.filter(v=>v.estado==='pendiente' && !v.pagado).length;
   const row = (color, txt, to) => `<button class="hub-row" onclick="go('${to}')"><i class="dot" style="background:${color}"></i><span>${txt}</span></button>`;
   const rows = [];
   bajos.slice(0,4).forEach(i=>rows.push(row('var(--danger)', 'Comprar '+esc(i.nombre), 'inventario')));
@@ -638,7 +638,7 @@ function expArmar(){
     const items = porDia[f].filter(e=> e.auto ? inc.prod : inc.eventos).map(e=>({txt:e.titulo, sub:[EVENT_TYPES[e.tipo]||'', e.nota||''].filter(Boolean).join(' · '), hecho:!!e.usado}));
     if(items.length) dias.push({fecha:f, items});
   });
-  const cobrar = !inc.cobrar ? [] : hubData.ventas.filter(v=>(v.estado==='pendiente' || (v.estado==='venta' && !v.pagado)) && (v.fecha||'')<=hasta).sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||''))
+  const cobrar = !inc.cobrar ? [] : hubData.ventas.filter(v=>esPorCobrar(v) && (v.fecha||'')<=hasta).sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||''))
     .map(v=>({txt:(v.cliente||'Sin nombre')+' · '+money(v.monto), sub:fmtDayShort(String(v.fecha||'').slice(0,10))+(v.estado==='pendiente'?' · pendiente':' · sin marcar pagada')}));
   const compras = !inc.compras ? [] : inventarioBajo(hubData.insumos, hubData.producciones, hubData.sabores).map(i=>({txt:'Comprar '+i.nombre, sub:i.dondeCompra||''}));
   return {dias, cobrar, compras};
@@ -1001,7 +1001,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '30nov-b';
+const APP_VERSION = '30nov-c';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -1208,7 +1208,7 @@ RENDERERS.dashboard = async function(){
   const bySaborCantKPI = {};
   validas.forEach(v=>ventaItems(v).forEach(i=>{ if(!i.sabor) return; bySaborCantKPI[i.sabor]=(bySaborCantKPI[i.sabor]||0)+(num(i.piezas)||1); }));
   const topSabor = Object.entries(bySaborCantKPI).sort((a,b)=>b[1]-a[1])[0];
-  const pendientes = ventas.filter(v=>v.estado==='pendiente' || (v.estado==='venta' && !v.pagado)).length;
+  const pendientes = ventas.filter(esPorCobrar).length;
   document.getElementById('kpiRow').innerHTML = `
     <div class="kpi"><p class="lbl">Ventas este mes</p><p class="val">${money(totalMes)}</p></div>
     <div class="kpi"><p class="lbl">Ticket promedio</p><p class="val">${money(ticketProm)}</p></div>
@@ -1535,6 +1535,8 @@ async function cargarLote(col, arr){
   }finally{ showSaving(false); }
 }
 const TIPO_LABEL = {puntoVenta:'Punto de venta', vendedor:'Vendedor externo', personal:'Venta personal', pedido:'Sobre pedido'};
+// Venta hecha que aún no se cobra (pendiente o venta sin marcar pagada)
+function esPorCobrar(v){ return (v.estado==='venta' || v.estado==='pendiente') && !v.pagado; }
 // Items de una venta (compatible con ventas antiguas que traían un solo sabor)
 function ventaItems(v){
   if(Array.isArray(v.items) && v.items.length) return v.items;
@@ -1721,7 +1723,7 @@ RENDERERS.ventas = async function(){
     <div class="flex gap-2 mb-2 text-sm flex-wrap">
       <input id="vf_q" placeholder="Buscar cliente / comentario" oninput="ventasFiltrar()" style="flex:1;min-width:160px">
       <select id="vf_tipo" onchange="ventasFiltrar()"><option value="">Todos los tipos</option><option value="puntoVenta">Punto de venta</option><option value="personal">Venta personal</option><option value="vendedor">Vendedor externo</option><option value="pedido">Sobre pedido</option></select>
-      <select id="vf_estado" onchange="ventasFiltrar()"><option value="">Todos los estados</option><option value="venta">Venta</option><option value="pendiente">Pendiente</option><option value="merma">Merma</option></select>
+      <select id="vf_estado" onchange="ventasFiltrar()"><option value="">Todos los estados</option><option value="venta">Venta</option><option value="pendiente">Pendiente de pago</option><option value="pagada">Pagada</option><option value="merma">Merma</option></select>
     </div>
     <datalist id="dl_sabores">${sabores.map(s=>`<option value="${esc(s.nombre)}">`).join('')}</datalist>
     <div id="ventasList" class="card p-3 scrollx"></div>`;
@@ -1745,7 +1747,7 @@ RENDERERS.ventas = async function(){
     const ft = (document.getElementById('vf_tipo')||{value:''}).value;
     const fe = (document.getElementById('vf_estado')||{value:''}).value;
     let ventas = (window._ventasCache||[]).filter(v=>
-      (!q || (String(v.cliente||'')+' '+String(v.comentario||'')).toLowerCase().includes(q)) && (!ft || v.tipo===ft) && (!fe || v.estado===fe));
+      (!q || (String(v.cliente||'')+' '+String(v.comentario||'')).toLowerCase().includes(q)) && (!ft || v.tipo===ft) && (!fe || (fe==='pendiente' ? esPorCobrar(v) : fe==='pagada' ? (v.estado!=='merma' && !!v.pagado) : fe==='venta' ? (v.estado==='venta' || (v.estado==='pendiente' && !!v.pagado)) : v.estado===fe)));
     const total = ventas.length;
     if(!verTodo) ventas = ventas.slice(0,150);
     const rows = ventas.map(v=>{
@@ -1755,7 +1757,7 @@ RENDERERS.ventas = async function(){
       const resumen = its.length ? its.map(i=>esc(i.sabor)+(num(i.piezas)?' ×'+num(i.piezas):'')).join(', ') : '<span style="color:var(--text-soft)">—</span>';
       let h = `<tr class="${v.pagado?'pagado-row':''}">
         <td><button class="text-xs" onclick="toggleVenta('${v.id}')" title="Detalle">${abierta?'▾':'▸'}</button></td>
-        <td>${esc(v.fecha||'')}</td><td>${esc(v.cliente||'')}</td><td>${TIPO_LABEL[v.tipo]||esc(v.tipo||'')}</td><td>${esc(v.estado||'')}</td><td>${esc(v.metodoPago||'')}</td>
+        <td>${esc(v.fecha||'')}</td><td>${esc(v.cliente||'')}</td><td>${TIPO_LABEL[v.tipo]||esc(v.tipo||'')}</td><td>${esc(v.estado==='pendiente' && v.pagado ? 'venta' : (v.estado||''))}</td><td>${esc(v.metodoPago||'')}</td>
         <td>${resumen}</td><td>${d==null?'—':d+' d'}</td><td>${money(v.monto)}</td><td>${esc(v.comentario||'')}</td>
         <td class="whitespace-nowrap">${v.pagado ? `<button class="text-xs" onclick="editarVenta('${v.id}')">editar</button>` : `<button class="text-xs btn-soft px-2 py-1" onclick="marcarPagado('${v.id}')">Pagado</button>`}</td></tr>`;
       if(abierta){
@@ -1819,7 +1821,7 @@ RENDERERS.ventas = async function(){
   };
   window.marcarPagado = async(id)=>{
     const v = (window._ventasCache||[]).find(x=>x.id===id); const d={...v}; delete d.id;
-    try{ await docSet('ventas', id, {...d, pagado:true}); renderVentasList(); }catch(e){}
+    try{ await docSet('ventas', id, {...d, pagado:true, estado: d.estado==='pendiente' ? 'venta' : d.estado}); renderVentasList(); }catch(e){}
   };
   window.editarVenta = async(id)=>{
     if(!confirm('¿Seguro que quieres editar esta venta ya cerrada?')) return;
