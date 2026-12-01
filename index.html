@@ -363,6 +363,36 @@
   details.card > summary::before{ content:'▸'; margin-right:.5rem; color:var(--accent); transition:transform .15s; }
   details.card[open] > summary::before{ transform:rotate(90deg); }
   .badge-est{ display:inline-block; font-size:.68rem; font-weight:600; padding:1px 6px; border-radius:999px; background:color-mix(in srgb, var(--accent) 18%, transparent); color:var(--accent); vertical-align:middle; }
+
+  /* ---- Por cobrar por persona ---- */
+  .pc-top{ display:flex; gap:1.2rem; flex-wrap:wrap; align-items:flex-end; margin-bottom:.9rem; }
+  .pc-top .big{ font-family:var(--font-serif); font-size:2rem; line-height:1; color:var(--text-main); }
+  .pc-top .sub{ font-size:.75rem; color:var(--text-soft); }
+  .pc-age{ display:flex; height:8px; border-radius:4px; overflow:hidden; background:var(--border-c); margin:.4rem 0 .2rem; }
+  .pc-leg{ display:flex; gap:.8rem; flex-wrap:wrap; font-size:.72rem; color:var(--text-soft); }
+  .pc-tools{ display:flex; gap:.5rem; flex-wrap:wrap; margin-bottom:.7rem; }
+  .pc-tools input{ flex:1; min-width:150px; }
+  .pc-chip{ font-size:.75rem; padding:.3rem .7rem; border-radius:999px; border:1px solid var(--border-c); background:var(--card-bg); }
+  .pc-chip.on{ background:var(--text-main); color:var(--card-bg); border-color:var(--text-main); }
+  .pc-p{ background:var(--card-bg); border:1px solid var(--border-c); border-radius:.6rem; margin-bottom:.5rem; overflow:hidden; }
+  .pc-p > summary{ list-style:none; cursor:pointer; display:flex; align-items:center; gap:.7rem; padding:.7rem .8rem; min-height:56px; }
+  .pc-p > summary::-webkit-details-marker{ display:none; }
+  .pc-p[open] > summary{ border-bottom:1px solid var(--border-c); }
+  .pc-av{ width:36px; height:36px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center; font-weight:600; color:#fff; font-size:.9rem; }
+  .pc-name{ flex:1; min-width:0; }
+  .pc-name b{ display:block; font-size:.95rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pc-name span{ font-size:.72rem; color:var(--text-soft); }
+  .pc-amt{ text-align:right; font-family:var(--font-serif); font-size:1.15rem; white-space:nowrap; }
+  .pc-car{ color:var(--text-soft); transition:transform .15s; flex:none; }
+  .pc-p[open] .pc-car{ transform:rotate(90deg); }
+  .pc-it{ display:flex; align-items:center; gap:.6rem; padding:.55rem .8rem; border-bottom:1px solid var(--border-c); font-size:.85rem; }
+  .pc-it:last-of-type{ border-bottom:0; }
+  .pc-it .d{ width:5.5rem; flex:none; }
+  .pc-it .d small{ display:block; font-size:.7rem; }
+  .pc-it .w{ flex:1; min-width:0; color:var(--text-soft); font-size:.8rem; }
+  .pc-it .m{ white-space:nowrap; font-weight:600; }
+  .pc-acts .btn-primary{ background:var(--text-main); color:var(--card-bg); }
+  .pc-acts{ display:flex; gap:.5rem; flex-wrap:wrap; padding:.6rem .8rem; background:color-mix(in srgb, var(--accent) 6%, transparent); }
 </style>
 </head>
 <body class="min-h-screen">
@@ -402,6 +432,7 @@ const MENU = [
   {id:'dashboard', label:'Dashboard'},
   {id:'insumos', label:'Insumos y precios'},
   {id:'ventas', label:'Ventas'},
+  {id:'cobrar', label:'Por cobrar'},
   {id:'simulacion', label:'Simulación'},
   {id:'producciones', label:'Producciones'},
   {id:'equipo', label:'Equipo'},
@@ -548,7 +579,7 @@ function renderHubKpis(){
   const prox = allEventos().filter(e=>e.fecha>=hoy && e.fecha<=en7).length;
   el.innerHTML = `
     <button class="kpi" onclick="go('dashboard')"><span class="go">→</span><p class="lbl">Ventas del mes</p><p class="val">${moneyShort(totalMes)}</p></button>
-    <button class="kpi" onclick="go('ventas')"><span class="go">→</span><p class="lbl">Por cobrar</p><p class="val">${moneyShort(porCobrar)}</p></button>
+    <button class="kpi" onclick="go('cobrar')"><span class="go">→</span><p class="lbl">Por cobrar</p><p class="val">${moneyShort(porCobrar)}</p></button>
     <button class="kpi" onclick="go('inventario')"><span class="go">→</span><p class="lbl">Insumos por comprar</p><p class="val">${bajos}</p></button>
     <div class="kpi"><p class="lbl">Eventos en 7 días</p><p class="val">${prox}</p></div>`;
 }
@@ -618,7 +649,7 @@ function renderAlerts(){
   bajos.slice(0,4).forEach(i=>rows.push(row('var(--danger)', 'Comprar '+esc(i.nombre), 'inventario')));
   if(bajos.length>4) rows.push(row('var(--danger)', 'y '+(bajos.length-4)+' insumos más por comprar', 'inventario'));
   if(sinCerrar) rows.push(row('var(--accent)', sinCerrar+(sinCerrar===1?' venta sin marcar como pagada':' ventas sin marcar como pagadas'), 'ventas'));
-  if(pend) rows.push(row('var(--text-soft)', pend+(pend===1?' venta pendiente':' ventas pendientes'), 'ventas'));
+  if(pend) rows.push(row('var(--text-soft)', pend+(pend===1?' venta pendiente':' ventas pendientes'), 'cobrar'));
   const hoyA = ymd(new Date()), en30A = ymd(new Date(Date.now()+30*86400000));
   const porVencer = hubData.eventos.filter(e=>AGENDA_TIPOS.includes(e.tipo) && !e.usado && e.fecha>=hoyA && e.fecha<=en30A);
   if(porVencer.length) rows.unshift(row('#3f6b8a', porVencer.length+(porVencer.length===1?' curso/certificado vence':' cursos/certificados vencen')+' en 30 días', 'agenda'));
@@ -765,10 +796,11 @@ window.delEvento = async id => {
 };
 
 ICONS.mic = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`;
+ICONS.cobrar = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M17 7v8M15 9.5c0-1 .9-1.5 2-1.5s2 .5 2 1.5-1 1.3-2 1.5-2 .5-2 1.5.9 1.5 2 1.5 2-.5 2-1.5"/></svg>`;
 ICONS.inicio = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>`;
 ICONS.mas = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>`;
 const NAV_GRUPOS = [
-  {t:'Operación', ids:['ventas','simulacion','producciones','inventario']},
+  {t:'Operación', ids:['ventas','cobrar','simulacion','producciones','inventario']},
   {t:'Agenda', ids:['agenda']},
   {t:'Catálogo', ids:['insumos','clientes','equipo']},
   {t:'Análisis', ids:['dashboard']},
@@ -799,7 +831,7 @@ window.abrirMas = ()=>{
   const act = window._vistaActual || 'inicio';
   const ov = document.createElement('div'); ov.className='qover'; ov.id='masOverlay';
   ov.onclick = e=>{ if(e.target===ov) ov.remove(); };
-  const ids = ['agenda','dashboard','producciones','insumos','clientes','equipo','ventas','simulacion','inventario'];
+  const ids = ['agenda','dashboard','producciones','insumos','clientes','equipo','ventas','cobrar','simulacion','inventario'];
   ov.innerHTML = `<div class="qsheet more-sheet" style="padding-bottom:2rem">
     <div class="flex justify-between items-center"><h3>Todas las secciones</h3><button class="qchip" onclick="document.getElementById('masOverlay').remove()">✕</button></div>
     <div class="grid-more">${ids.map(id=>`<button class="more-tile ${act===id?'active':''}" onclick="document.getElementById('masOverlay').remove();go('${id}')">${ICONS[id]}<span>${LABEL[id]}</span></button>`).join('')}</div>
@@ -1001,7 +1033,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '30nov-c';
+const APP_VERSION = '30nov-d';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -2365,6 +2397,105 @@ window.aplicarConteo = async()=>{
   });
   if(await cargarLote('insumos', lote)) toast('Listo: inventario actualizado con el conteo del '+CONTEO_FISICO.etiqueta+'.', {tipo:'ok'});
   RENDERERS.inventario();
+};
+
+
+// ---- POR COBRAR (agrupado por persona) ----
+RENDERERS.cobrar = async function(){
+  const st = {q:'', orden:'monto', abiertos:new Set()};
+  const hoyD = new Date(new Date().toISOString().slice(0,10)+'T00:00:00');
+  const dias = f => f ? Math.max(0, Math.round((hoyD - new Date(String(f).slice(0,10)+'T00:00:00'))/86400000)) : 0;
+  const nivel = d => d<=7 ? 0 : d<=21 ? 1 : 2;
+  const COL = ['var(--ok)','var(--accent)','var(--danger)'];
+  const ETQ = ['Hasta 1 semana','1 a 3 semanas','Más de 3 semanas'];
+  const tonos = ['#8a5a2b','#4f7a4a','#a8402f','#6b4a8a','#2f6f86','#b9772f','#7a4f63','#5c6b2f'];
+  const tono = k => tonos[[...k].reduce((a,c)=>a+c.charCodeAt(0),0)%tonos.length];
+  let grupos = [];
+
+  async function cargar(){
+    const ventas = (await colGet('ventas')).filter(esPorCobrar);
+    const m = {};
+    ventas.forEach(v=>{
+      const k = nkey(v.cliente) || 'sinnombre';
+      const g = m[k] = m[k] || {k, nombre: nombreCanon(v.cliente||'') || 'Sin nombre', items:[], total:0, vieja:0};
+      g.items.push(v); g.total += num(v.monto); g.vieja = Math.max(g.vieja, dias(v.fecha));
+    });
+    grupos = Object.values(m);
+    grupos.forEach(g=>g.items.sort((a,b)=>String(a.fecha||'').localeCompare(String(b.fecha||''))));
+    pintar();
+  }
+  function pintar(){
+    const tot = grupos.reduce((a,g)=>a+g.total,0);
+    const nV = grupos.reduce((a,g)=>a+g.items.length,0);
+    const porNivel = [0,0,0];
+    grupos.forEach(g=>g.items.forEach(v=>porNivel[nivel(dias(v.fecha))] += num(v.monto)));
+    const q = _acc(st.q).trim();
+    let lista = grupos.filter(g=>!q || _acc(g.nombre).includes(q));
+    lista.sort(st.orden==='monto' ? (a,b)=>b.total-a.total : st.orden==='antiguedad' ? (a,b)=>b.vieja-a.vieja : (a,b)=>a.nombre.localeCompare(b.nombre,'es'));
+    const chip = (id,t)=>`<button class="pc-chip ${st.orden===id?'on':''}" onclick="pcOrden('${id}')">${t}</button>`;
+    $view.innerHTML = `<h2 class="text-lg font-bold mb-3">Por cobrar</h2>
+      ${!grupos.length ? vacio('🎉','Nadie te debe','Todas las ventas están marcadas como pagadas.','Ir a Ventas',"go('ventas')") : `
+      <div class="card p-3 mb-3">
+        <div class="pc-top">
+          <div><p class="sub">Total por cobrar</p><p class="big">${money(tot)}</p></div>
+          <div><p class="sub">Personas</p><p class="big">${grupos.length}</p></div>
+          <div><p class="sub">Ventas</p><p class="big">${nV}</p></div>
+        </div>
+        <div class="pc-age">${porNivel.map((x,i)=>x>0?`<i style="width:${(x/tot*100).toFixed(1)}%;background:${COL[i]}"></i>`:'').join('')}</div>
+        <div class="pc-leg">${porNivel.map((x,i)=>`<span><i class="dot" style="background:${COL[i]}"></i> ${ETQ[i]}: <b>${moneyShort(x)}</b></span>`).join('')}</div>
+      </div>
+      <div class="pc-tools">
+        <input id="pc_q" placeholder="Buscar persona" value="${esc(st.q)}" oninput="pcBuscar(this.value)">
+        ${chip('monto','Mayor deuda')}${chip('antiguedad','Más antigua')}${chip('nombre','A-Z')}
+      </div>
+      <div id="pc_lista">${lista.map(persona).join('') || '<p class="text-sm" style="color:var(--text-soft)">Nadie con ese nombre.</p>'}</div>`}`;
+  }
+  function persona(g){
+    const n = nivel(g.vieja);
+    const ini = g.nombre.split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase();
+    return `<details class="pc-p" ${st.abiertos.has(g.k)?'open':''} ontoggle="pcToggle('${g.k}',this.open)">
+      <summary>
+        <span class="pc-av" style="background:${tono(g.k)}">${esc(ini)}</span>
+        <span class="pc-name"><b>${esc(g.nombre)}</b><span><i class="dot" style="background:${COL[n]}"></i> ${g.items.length} ${g.items.length===1?'venta':'ventas'} · la más vieja hace ${g.vieja} ${g.vieja===1?'día':'días'}</span></span>
+        <span class="pc-amt">${money(g.total)}</span>
+        <svg class="pc-car" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+      </summary>
+      ${g.items.map(v=>{ const d = dias(v.fecha); const its = ventaItems(v);
+        const que = its.length ? its.map(i=>esc(i.sabor)+(num(i.piezas)>1?' ×'+num(i.piezas):'')).join(', ') : esc(v.comentario||'—');
+        return `<div class="pc-it">
+          <span class="d">${v.fecha?fmtDayShort(String(v.fecha).slice(0,10)):'—'}<small style="color:${COL[nivel(d)]}">hace ${d} ${d===1?'día':'días'}</small></span>
+          <span class="w">${que}</span>
+          <span class="m">${money(v.monto)}</span>
+          <button class="btn-soft px-2 py-1 text-xs" onclick="pcPagar(['${v.id}'])">Pagado</button></div>`; }).join('')}
+      <div class="pc-acts">
+        <button class="btn-primary px-3 py-1 text-xs" onclick="pcPagarTodo('${g.k}')">Pagó todo (${money(g.total)})</button>
+        <button class="btn-soft px-3 py-1 text-xs" onclick="pcCopiar('${g.k}')">Copiar recordatorio</button>
+      </div>
+    </details>`;
+  }
+  window.pcBuscar = v=>{ st.q = v; const pos = v.length; pintar(); const i = document.getElementById('pc_q'); if(i){ i.focus(); i.setSelectionRange(pos,pos); } };
+  window.pcOrden = o=>{ st.orden = o; pintar(); };
+  window.pcToggle = (k,open)=>{ open ? st.abiertos.add(k) : st.abiertos.delete(k); };
+  window.pcPagar = async(ids, nombre)=>{
+    if(nombre && !confirm('¿Marcar como pagadas las '+ids.length+' ventas de '+nombre+'?')) return;
+    const todas = grupos.flatMap(g=>g.items);
+    try{
+      await Promise.all(ids.map(id=>{ const v = todas.find(x=>x.id===id); if(!v) return null; const {id:_i, ...d} = v;
+        return docSet('ventas', id, {...d, pagado:true, estado: d.estado==='pendiente' ? 'venta' : d.estado}); }));
+      toast(ids.length===1 ? 'Marcada como pagada.' : ids.length+' ventas marcadas como pagadas.', {tipo:'ok'});
+    }catch(e){}
+    cargar();
+  };
+  window.pcPagarTodo = k=>{ const g = grupos.find(x=>x.k===k); if(g) pcPagar(g.items.map(v=>v.id), g.nombre); };
+  window.pcCopiar = async k=>{
+    const g = grupos.find(x=>x.k===k); if(!g) return;
+    const txt = 'Hola '+g.nombre.split(' ')[0]+'! Te paso lo pendiente de brownies D\'Casa:\n'
+      + g.items.map(v=>'• '+(v.fecha?fmtDayShort(String(v.fecha).slice(0,10)):'')+': '+(ventaItems(v).map(i=>i.sabor).join(', ')||v.comentario||'brownie')+' '+money(v.monto)).join('\n')
+      + '\nTotal: '+money(g.total)+'. ¡Gracias!';
+    try{ await navigator.clipboard.writeText(txt); toast('Recordatorio copiado. Pégalo en WhatsApp.', {tipo:'ok'}); }
+    catch(e){ prompt('Copia el mensaje:', txt); }
+  };
+  await cargar();
 };
 
 // ---- INVENTARIO ----
