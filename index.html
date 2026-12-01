@@ -393,6 +393,56 @@
   .pc-it .m{ white-space:nowrap; font-weight:600; }
   .pc-acts .btn-primary{ background:var(--text-main); color:var(--card-bg); }
   .pc-acts{ display:flex; gap:.5rem; flex-wrap:wrap; padding:.6rem .8rem; background:color-mix(in srgb, var(--accent) 6%, transparent); }
+
+  /* ---- Celular: tablas como tarjetas, formularios a lo ancho, simulación por destino ---- */
+  @media(max-width:640px){
+    table.tcards, table.tcards tbody{ display:block; width:100%; }
+    table.tcards thead{ display:none; }
+    table.tcards tr{ display:flex; flex-direction:column; background:var(--card-bg); border:1px solid var(--border-c); border-radius:.7rem; padding:.35rem .8rem; margin-bottom:.55rem; }
+    table.tcards tbody tr:hover td{ background:transparent; }
+    table.tcards td{ display:flex; justify-content:space-between; align-items:center; gap:.8rem; padding:.35rem 0; border:0; white-space:normal; text-align:right; min-height:0; }
+    table.tcards td::before{ content:attr(data-l); color:var(--text-soft); font-size:.7rem; text-transform:uppercase; letter-spacing:.04em; text-align:left; flex:none; max-width:48%; }
+    table.tcards td[data-l=""]::before{ display:none; }
+    table.tcards td[data-l=""]{ justify-content:flex-end; order:99; }
+    table.tcards td.tc-title{ order:-1; padding-left:0 !important; font-weight:600; font-size:.98rem; text-align:left; justify-content:flex-start; border-bottom:1px solid var(--border-c); padding-bottom:.45rem; margin-bottom:.15rem; }
+    table.tcards td.tc-title::before{ display:none; }
+    table.tcards tr.tc-full{ display:block; }
+    table.tcards td:empty{ display:none; }
+    table.tcards tr.tc-full td{ display:block; text-align:left; }
+    table.tcards td{ padding-left:0 !important; padding-right:0 !important; }
+    table.tcards tr.tc-full td::before{ display:none; }
+    table.tcards td input, table.tcards td select{ max-width:55%; }
+    .card.scrollx:has(> table.tcards), .scrollx.card:has(> table.tcards){ background:transparent; border:0; box-shadow:none; padding:0; }
+    label > input:not([type=checkbox]):not([type=radio]), label > select{ display:block; width:100%; margin-top:.2rem; }
+    .grid > *{ min-width:0; }
+    #s_nombre{ flex:1; }
+    .main{ padding-bottom:110px; }
+  }
+  .simm-vista{ display:inline-flex; border:1px solid var(--border-c); border-radius:999px; overflow:hidden; margin-bottom:.7rem; }
+  .simm-vista button{ padding:.45rem .9rem; font-size:.8rem; }
+  .simm-vista button.on{ background:var(--text-main); color:var(--card-bg); }
+  .simm-chips{ display:flex; gap:.45rem; overflow-x:auto; padding-bottom:.4rem; margin-bottom:.6rem; -webkit-overflow-scrolling:touch; }
+  .simm-chip{ flex:none; border:1px solid var(--border-c); background:var(--card-bg); border-radius:999px; padding:.45rem .85rem; font-size:.85rem; white-space:nowrap; }
+  .simm-chip b{ margin-left:.35rem; font-size:.75rem; color:var(--accent); }
+  .simm-chip.on{ background:var(--text-main); color:var(--card-bg); border-color:var(--text-main); }
+  .simm-chip.on b{ color:var(--card-bg); }
+  .simm-chip.add{ border-style:dashed; color:var(--accent); }
+  .simm-card{ background:var(--card-bg); border:1px solid var(--border-c); border-radius:.7rem; overflow:hidden; margin-bottom:.8rem; }
+  .simm-head{ display:flex; align-items:center; justify-content:space-between; gap:.6rem; padding:.7rem .85rem; border-bottom:1px solid var(--border-c); }
+  .simm-head b{ font-size:1rem; }
+  .simm-head small{ display:block; color:var(--text-soft); font-size:.75rem; }
+  .simm-row{ display:flex; align-items:center; gap:.6rem; padding:.5rem .85rem; border-bottom:1px solid var(--border-c); }
+  .simm-row:last-child{ border-bottom:0; }
+  .simm-row span{ flex:1; font-size:.9rem; min-width:0; }
+  .simm-row.has span{ font-weight:600; }
+  .simm-step{ display:flex; align-items:center; border:1px solid var(--border-c); border-radius:.6rem; overflow:hidden; flex:none; }
+  .simm-step button{ width:42px; height:42px; font-size:1.25rem; color:var(--accent); background:transparent; }
+  .simm-step button:active{ background:color-mix(in srgb, var(--accent) 15%, transparent); }
+  .simm-step input{ width:52px; height:42px; min-height:42px; text-align:center; border:0 !important; border-left:1px solid var(--border-c) !important; border-right:1px solid var(--border-c) !important; border-radius:0 !important; padding:0 !important; font-weight:600; }
+  .simm-add{ display:flex; gap:.5rem; padding:.7rem .85rem; background:color-mix(in srgb, var(--accent) 6%, transparent); }
+  .simm-add > *{ flex:1; min-width:0; }
+  .simm-tot{ display:flex; justify-content:space-between; align-items:baseline; padding:.7rem .85rem; background:var(--card-bg); border:1px solid var(--border-c); border-radius:.7rem; margin-bottom:.6rem; }
+  .simm-tot b{ font-family:var(--font-serif); font-size:1.5rem; }
 </style>
 </head>
 <body class="min-h-screen">
@@ -838,6 +888,25 @@ window.abrirMas = ()=>{
   </div>`;
   document.body.appendChild(ov);
 };
+
+// En celular las tablas se ven como tarjetas: cada celda lleva el nombre de su columna
+function etiquetarTablas(root){
+  (root||document).querySelectorAll('table:not(.sim-t):not(.tcards-no)').forEach(t=>{
+    const hs = [...t.querySelectorAll('thead th')].map(th=>th.textContent.trim());
+    if(!hs.length) return;
+    t.classList.add('tcards');
+    t.querySelectorAll('tbody > tr').forEach(tr=>{
+      const cells = [...tr.children];
+      if(cells.length!==hs.length){ tr.classList.add('tc-full'); return; }
+      let titulo = false;
+      cells.forEach((td,i)=>{ td.setAttribute('data-l', hs[i]||'');
+        if(!titulo && hs[i] && !/fecha/i.test(hs[i]) && !td.querySelector('input,select,button')){ td.classList.add('tc-title'); titulo = true; } });
+    });
+  });
+}
+let _etqPend = false;
+new MutationObserver(()=>{ if(_etqPend) return; _etqPend = true; requestAnimationFrame(()=>{ _etqPend = false; etiquetarTablas(document.getElementById('view')); }); })
+  .observe(document.getElementById('view'), {childList:true, subtree:true});
 window.go = function(id){
   if(id==='inicio'){ goHome(); return; }
   $home.classList.add('hidden'); $view.classList.remove('hidden');
@@ -1033,7 +1102,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '30nov-d';
+const APP_VERSION = '30nov-e';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -1976,16 +2045,21 @@ function simTotales(){
 }
 const f2 = n=>(Math.round(n*100)/100).toFixed(2);
 let simPantalla = false;
+let simVista = null, simDestSel = null;
+const esMovil = ()=>window.matchMedia('(max-width:640px)').matches;
 window.simFull = ()=>{ simPantalla = !simPantalla; simRender(); };
 document.addEventListener('keydown', e=>{ if(e.key==='Escape' && simPantalla){ simPantalla=false; simRender(); } });
 function simRender(){
   const wrap = document.getElementById('simWrap'); if(!wrap) return;
   wrap.className = simPantalla ? 'sim-wrap-full' : '';
+  const vista = simVista || (esMovil() ? 'destino' : 'tabla');
+  const selVista = `<div class="simm-vista"><button class="${vista==='destino'?'on':''}" onclick="simVerVista('destino')">Por destino</button><button class="${vista==='tabla'?'on':''}" onclick="simVerVista('tabla')">Tabla</button></div>`;
+  if(vista==='destino' && !simPantalla){ wrap.innerHTML = selVista + simMovilHTML(); return; }
   const sc0 = document.getElementById('simScroll'); const sl = sc0?sc0.scrollLeft:0, st = sc0?sc0.scrollTop:0;
   const sm = Object.fromEntries(simSabores.map(s=>[s.nombre,s]));
   const cats = [...new Set([...SIM_CATS, ...simSabores.map(s=>s.categoria).filter(Boolean)])];
   const T = simTotales();
-  wrap.innerHTML = `
+  wrap.innerHTML = selVista + `
     <div class="flex items-center gap-3 flex-wrap mb-2"><div class="sim-title" style="margin-bottom:0"><span>Brownie</span></div><button class="btn-soft px-3 py-1.5 text-xs" onclick="simFull()">${simPantalla?'✕ Salir de pantalla completa':'⤢ Pantalla completa'}</button>${simPantalla?'<button class="px-3 py-1.5 text-xs" style="background:var(--text-main);color:var(--card-bg);border-radius:.35rem" onclick="simGuardar()">Guardar producción</button>':''}</div>
     <div class="sim-scroll" id="simScroll"><table class="sim-t">
       <thead><tr><th class="sim-corner"></th>
@@ -2007,6 +2081,51 @@ function simRender(){
     <div class="sim-types" id="simTypes">${simTipos(T)}</div>`;
   const sc = document.getElementById('simScroll'); if(sc){ sc.scrollLeft=sl; sc.scrollTop=st; }
 }
+
+// ---- Simulación en celular: un destino a la vez, con botones − / + ----
+window.simVerVista = v=>{ simVista = v; simRender(); };
+function simMovilHTML(){
+  const T = simTotales();
+  const rows = simRows.filter(r=>!isPH(r)), cols = simCols.filter(c=>!isPH(c));
+  if(!rows.includes(simDestSel)) simDestSel = rows[0] || null;
+  const r = simDestSel;
+  const chips = rows.map(x=>`<button class="simm-chip ${x===r?'on':''}" data-r="${esc(x)}" onclick="simmSel(this.dataset.r)">${esc(x)}${T.rowT[x]?`<b>${T.rowT[x]}</b>`:''}</button>`).join('')
+    + `<button class="simm-chip add" onclick="simmMostrarNuevo()">＋ Destino</button>`;
+  const nuevo = `<div class="simm-add" id="simmNuevo" style="display:${rows.length?'none':'flex'}"><input id="simm_nd" list="dl_simcli" placeholder="Nombre del destino"><button class="btn-primary" style="flex:none" onclick="simmNuevoDestino()">Agregar</button></div>`;
+  const libres = simSaboresLibres();
+  const card = !r ? '' : `<div class="simm-card">
+    <div class="simm-head"><div><b>${esc(r)}</b><small>${T.rowT[r]||0} pzs · ${f2((T.rowT[r]||0)/12)} docenas</small></div>
+      <button class="text-xs" style="color:var(--danger)" data-r="${esc(r)}" onclick="if(confirm('¿Quitar este destino de la simulación?')) simQuitarRow(this.dataset.r)">Quitar</button></div>
+    ${cols.map(c=>{ const v = num(simVals[kc(r,c)]); return `<div class="simm-row ${v?'has':''}"><span>${esc(c)}</span>
+      <div class="simm-step"><button data-c="${esc(c)}" onclick="simmPaso(this.dataset.c,-1)" aria-label="Menos">−</button>
+      <input inputmode="numeric" data-c="${esc(c)}" value="${v||''}" placeholder="0" onfocus="this.select()" onchange="simmFijar(this.dataset.c,this.value)">
+      <button data-c="${esc(c)}" onclick="simmPaso(this.dataset.c,1)" aria-label="Más">＋</button></div></div>`; }).join('') || '<p class="text-sm p-3" style="color:var(--text-soft)">Agrega un sabor para empezar.</p>'}
+    ${libres.length ? `<div class="simm-add"><select onchange="simmAgregarSabor(this)"><option value="">＋ Agregar sabor…</option>${libres.map(n=>`<option>${esc(n)}</option>`).join('')}</select></div>` : ''}
+  </div>`;
+  return `<div class="simm-chips">${chips}</div>${nuevo}${card}
+    <div class="simm-tot"><span class="text-sm">Total de la semana</span><span><b>${T.total}</b> pzs · ${f2(T.total/12)} doc.</span></div>
+    <p class="qlbl" style="margin-top:1rem">Totales por tipo (docenas)</p>
+    <div class="sim-types" id="simTypes">${simTipos(T)}</div>`;
+}
+window.simmSel = r=>{ simDestSel = r; simRender(); };
+window.simmMostrarNuevo = ()=>{ const el = document.getElementById('simmNuevo'); if(el){ el.style.display='flex'; document.getElementById('simm_nd').focus(); } };
+window.simmNuevoDestino = ()=>{
+  const n = document.getElementById('simm_nd').value.trim(); if(!n) return;
+  if(!simRows.includes(n)){
+    simRows.push(n);
+    const cli = simClientes.find(c=>nkey(c.nombre)===nkey(n));
+    simRowTipo[n] = cli ? (cli.tipo==='cliente'?'personal':cli.tipo) : 'puntoVenta';
+  }
+  simDestSel = n; simGuardarBorrador(); simRender();
+};
+window.simmFijar = (c,val)=>{
+  if(!simDestSel) return;
+  const v = Math.max(0, Math.round(evalCelda(String(val))||0));
+  if(v>0) simVals[kc(simDestSel,c)] = v; else delete simVals[kc(simDestSel,c)];
+  simGuardarBorrador(); simRender();
+};
+window.simmPaso = (c,d)=>simmFijar(c, num(simVals[kc(simDestSel,c)]) + d);
+window.simmAgregarSabor = sel=>{ if(!sel.value) return; simCols.push(sel.value); simGuardarBorrador(); simRender(); };
 function simTipos(T){
   const e = Object.entries(T.catT);
   if(!e.length) return '';
@@ -2155,7 +2274,7 @@ RENDERERS.producciones = async function(){
       const porCli = {}; items.forEach(it=>{ const k=it.cliente||'—'; (porCli[k]=porCli[k]||{})[it.sabor]=((porCli[k]||{})[it.sabor]||0)+num(it.cantidad); });
       const titulo = p.semanaNum? `Semana ${p.semanaNum} <span class="text-xs" style="color:var(--text-soft)">(${esc(p.semana||'')})</span>` : `Semana ${esc(p.semana||'')}`;
       return `<details class="card p-3" ${ix===0?'open':''}>
-        <summary class="font-semibold text-sm cursor-pointer">${titulo} · ${piezas} pzs${costo?` · costo ${money(costo)}`:''}${meta?` · meta ${money(meta)}`:''}</summary>
+        <summary class="font-semibold text-sm cursor-pointer"><span>${titulo} · ${piezas} pzs${costo?` · costo ${money(costo)}`:''}${meta?` · meta ${money(meta)}`:''}</span></summary>
         <div class="scrollx mt-2"><table><thead><tr><th>Cliente / destino</th><th>Sabores</th><th>Pzs</th></tr></thead>
         <tbody>${Object.entries(porCli).map(([c,m])=>`<tr><td>${esc(c)}</td><td>${Object.entries(m).map(([k,v])=>esc(k)+' ×'+v).join(', ')}</td><td>${Object.values(m).reduce((a,b)=>a+b,0)}</td></tr>`).join('')}</tbody></table></div>
         <p class="text-xs mt-1" style="color:var(--text-soft)">Total: ${Object.entries(tot).map(([k,v])=>`${esc(k)}: ${v}`).join(' · ')}</p>
