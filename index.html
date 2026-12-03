@@ -443,6 +443,43 @@
   .simm-add > *{ flex:1; min-width:0; }
   .simm-tot{ display:flex; justify-content:space-between; align-items:baseline; padding:.7rem .85rem; background:var(--card-bg); border:1px solid var(--border-c); border-radius:.7rem; margin-bottom:.6rem; }
   .simm-tot b{ font-family:var(--font-serif); font-size:1.5rem; }
+  /* ---- Entregas ---- */
+  .ent-top{ display:flex; gap:.5rem; margin-bottom:.8rem; }
+  .ent-top select{ flex:1; min-width:0; }
+  .ent-kpis{ display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; margin-bottom:.7rem; }
+  .ent-kpis div{ background:var(--card-bg); border:1px solid var(--border-c); border-radius:.7rem; padding:.6rem .5rem; text-align:center; }
+  .ent-kpis b{ display:block; font-family:var(--font-serif); font-size:1.45rem; line-height:1.1; }
+  .ent-kpis span{ font-size:.7rem; color:var(--text-soft); }
+  .ent-bar{ height:6px; background:var(--border-c); border-radius:3px; overflow:hidden; margin-bottom:.3rem; }
+  .ent-bar i{ display:block; height:100%; background:#4f7a3a; }
+  .ent-card{ background:var(--card-bg); border:1px solid var(--border-c); border-radius:.7rem; margin-bottom:.6rem; overflow:hidden; }
+  .ent-card > summary{ display:flex; align-items:center; justify-content:space-between; gap:.7rem; padding:.75rem .9rem; cursor:pointer; list-style:none; }
+  .ent-card > summary::-webkit-details-marker{ display:none; }
+  .ent-card[open] > summary{ border-bottom:1px solid var(--border-c); }
+  .ent-n{ font-weight:600; font-size:.98rem; min-width:0; }
+  .ent-q{ text-align:right; flex:none; font-size:.8rem; color:var(--text-soft); }
+  .ent-q b{ font-family:var(--font-serif); font-size:1.3rem; color:var(--text-main); margin-right:.2rem; }
+  .ent-q small{ display:block; font-size:.7rem; }
+  .ent-row{ display:flex; justify-content:space-between; gap:.7rem; padding:.5rem .9rem; border-bottom:1px solid var(--border-c); font-size:.92rem; }
+  .ent-row:last-child{ border-bottom:0; }
+  .ent-row b{ flex:none; min-width:2rem; text-align:right; }
+  .ent-row.hecho, .ent-card.hecho > summary{ opacity:.55; }
+  .ent-ok{ color:#4f7a3a; font-weight:700; margin-right:.35rem; }
+  .ent-acc{ padding:.6rem .9rem; display:flex; justify-content:flex-end; }
+  .sim-modo{ font-size:.8rem; margin:-.2rem 0 .7rem; color:var(--text-main); }
+  .sim-modo:empty{ display:none; }
+  /* ---- Celular: detalles extra (3 dic) ---- */
+  @media(max-width:640px){
+    /* iPhone no hace zoom al escribir si la letra es de 16px */
+    input:not([type=checkbox]):not([type=radio]), select, textarea{ font-size:16px; }
+    .sim-cell, .sim-rn{ font-size:16px !important; }
+    /* Campo + botón en una fila: el campo se encoge para que el botón no se salga */
+    .flex > input, .flex > select{ min-width:0; }
+    .card.flex > input{ flex:1; }
+    .card.flex > button{ flex:none; }
+    /* Botones de texto pequeños más fáciles de tocar */
+    button.text-xs{ min-height:34px; padding:.35rem .25rem; }
+  }
 </style>
 </head>
 <body class="min-h-screen">
@@ -475,6 +512,7 @@ const ICONS = {
   producciones:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg>`,
   equipo:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M2 20c0-3.3 3-5.5 7-5.5s7 2.2 7 5.5"/><circle cx="17" cy="8" r="2.5"/><path d="M16 14.5c2.8.4 5 2.3 5 5.5"/></svg>`,
   inventario:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/></svg>`,
+  entregas:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6h13v11H1z"/><path d="M14 10h4l3 3v4h-7"/><circle cx="5.5" cy="18.5" r="1.8"/><circle cx="17.5" cy="18.5" r="1.8"/></svg>`,
   clientes:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>`,
 };
 
@@ -485,6 +523,7 @@ const MENU = [
   {id:'cobrar', label:'Por cobrar'},
   {id:'simulacion', label:'Simulación'},
   {id:'producciones', label:'Producciones'},
+  {id:'entregas', label:'Entregas'},
   {id:'equipo', label:'Equipo'},
   {id:'inventario', label:'Inventario'},
   {id:'clientes', label:'Clientes'},
@@ -850,7 +889,7 @@ ICONS.cobrar = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 ICONS.inicio = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>`;
 ICONS.mas = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>`;
 const NAV_GRUPOS = [
-  {t:'Operación', ids:['ventas','cobrar','simulacion','producciones','inventario']},
+  {t:'Operación', ids:['ventas','cobrar','simulacion','producciones','entregas','inventario']},
   {t:'Agenda', ids:['agenda']},
   {t:'Catálogo', ids:['insumos','clientes','equipo']},
   {t:'Análisis', ids:['dashboard']},
@@ -881,7 +920,7 @@ window.abrirMas = ()=>{
   const act = window._vistaActual || 'inicio';
   const ov = document.createElement('div'); ov.className='qover'; ov.id='masOverlay';
   ov.onclick = e=>{ if(e.target===ov) ov.remove(); };
-  const ids = ['agenda','dashboard','producciones','insumos','clientes','equipo','ventas','cobrar','simulacion','inventario'];
+  const ids = ['entregas','agenda','dashboard','producciones','insumos','clientes','equipo','ventas','cobrar','simulacion','inventario'];
   ov.innerHTML = `<div class="qsheet more-sheet" style="padding-bottom:2rem">
     <div class="flex justify-between items-center"><h3>Todas las secciones</h3><button class="qchip" onclick="document.getElementById('masOverlay').remove()">✕</button></div>
     <div class="grid-more">${ids.map(id=>`<button class="more-tile ${act===id?'active':''}" onclick="document.getElementById('masOverlay').remove();go('${id}')">${ICONS[id]}<span>${LABEL[id]}</span></button>`).join('')}</div>
@@ -1102,7 +1141,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '30nov-e';
+const APP_VERSION = '3dic-a';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -1955,6 +1994,8 @@ const isPH = n=>String(n).startsWith(SIM_PH);
 const SIM_ORDER=['Brownie Clasico','Brownie Oreo','Brownie Ferrero','Brownie M&M','Brownie de Limon','Brownie Kinder Bueno','Brookie','Brownie de Mazapan','Brownie de Muerto','Brownie Oreo Sin Lactosa','Brownie M&M Sin Lactosa','Cheescake Brownie','Brownie Smoars Sin Lactosa','Carrot Sandwich','Brookie Sin Lactosa','Brownie Reeses'];
 const SIM_ROWS_DEF=[['Venta propia','personal'],["Papeleria D'Colores",'puntoVenta'],['ITH','puntoVenta'],['Unison','puntoVenta'],['Carniceria','puntoVenta'],['Cafe Escondido','puntoVenta'],['Mini Brownie','puntoVenta'],['Papeleria Colosio','puntoVenta'],['Venta Estudiante','personal']];
 let simCols = []; let simRows = []; let simVals = {}; let simRowTipo = {}; let simSabores = []; let simClientes = []; let simFecha = '';
+let simCargadaId = ''; // id de la semana guardada que se cargó en la tabla (si se guarda esa misma semana, se reemplaza en vez de sumar)
+const simIdSemana = f => { const w = isoSemana(f); return 'prodS'+String(w.n).padStart(2,'0')+(w.y===2026?'':'_'+w.y); };
 const SIM_CATS = ['Mantequilla','Aceite','Sin lactosa','Brookie','Muerto','Mazapán','Cheesecake','Carrot Sandwich','Galleta'];
 function catDefault(s){
   const n = _acc(s.nombre);
@@ -1978,8 +2019,8 @@ function lunesDe(fechaStr){
   const d = new Date(fechaStr+'T00:00:00'); const dn = d.getDay()||7; d.setDate(d.getDate()-(dn-1));
   return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 }
-function simGuardarBorrador(){ try{ localStorage.setItem('sim_draft_v2', JSON.stringify({simCols,simRows,simVals,simRowTipo,simFecha})); }catch(e){} }
-function simCargarBorrador(){ try{ const d = JSON.parse(localStorage.getItem('sim_draft_v2')||'null'); if(d && Object.keys(d.simVals||{}).length){ simCols=d.simCols||[]; simRows=d.simRows||[]; simVals=d.simVals||{}; simRowTipo=d.simRowTipo||{}; simFecha=d.simFecha||''; } }catch(e){} }
+function simGuardarBorrador(){ try{ localStorage.setItem('sim_draft_v2', JSON.stringify({simCols,simRows,simVals,simRowTipo,simFecha,simCargadaId})); }catch(e){} }
+function simCargarBorrador(){ try{ const d = JSON.parse(localStorage.getItem('sim_draft_v2')||'null'); if(d && Object.keys(d.simVals||{}).length){ simCols=d.simCols||[]; simRows=d.simRows||[]; simVals=d.simVals||{}; simRowTipo=d.simRowTipo||{}; simFecha=d.simFecha||''; simCargadaId=d.simCargadaId||''; } }catch(e){} }
 const kc = (r,c)=>r+'\u0001'+c;
 function evalCelda(txt){
   const t = String(txt||'').replace(/^=/,'').replace(/,/g,'.').trim();
@@ -1992,7 +2033,7 @@ function evalCelda(txt){
 function simDefaults(){
   const mapa = Object.fromEntries(simSabores.map(s=>[nkey(s.nombre), s.nombre]));
   simCols = SIM_ORDER.map(n=>mapa[nkey(n)]||n);
-  simRows = SIM_ROWS_DEF.map(r=>r[0]); simRowTipo = Object.fromEntries(SIM_ROWS_DEF); simVals = {};
+  simRows = SIM_ROWS_DEF.map(r=>r[0]); simRowTipo = Object.fromEntries(SIM_ROWS_DEF); simVals = {}; simCargadaId = '';
 }
 function simSiguienteSabor(){
   const libres = simSabores.filter(s=>!simCols.includes(s.nombre));
@@ -2009,8 +2050,11 @@ RENDERERS.simulacion = async function(){
   if(!simFecha) simFecha = new Date().toISOString().slice(0,10);
   $view.innerHTML = `<h2 class="text-lg font-bold mb-3">Simulación de producción</h2>
     <div class="flex gap-2 mb-3 flex-wrap items-center text-sm">
-      <label class="text-xs" style="color:var(--text-soft)">Fecha <input id="sim_semana" type="date" value="${simFecha}" style="width:auto" onchange="simFecha=this.value;simGuardarBorrador();simPintarEtiqueta();simRender()"></label>
+      <label class="text-xs" style="color:var(--text-soft)">Fecha <input id="sim_semana" type="date" value="${simFecha}" style="width:auto" onchange="simFecha=this.value;if(simCargadaId && simIdSemana(simFecha)!==simCargadaId) simCargadaId='';simGuardarBorrador();simPintarEtiqueta();simRender()"></label>
       <span id="sim_sem_lbl" class="text-xs" style="color:var(--text-soft)"></span>
+    </div>
+    <p id="sim_modo" class="sim-modo"></p>
+    <div class="flex gap-2 mb-3 flex-wrap items-center text-sm sim-acciones">
       <select id="sim_cargar" style="width:auto" onchange="simCargarSemana(this.value)"><option value="">Cargar una semana guardada…</option>${producciones.map(p=>`<option value="${p.id}">Semana ${p.semanaNum||''} (${esc(p.semana||'')})</option>`).join('')}</select>
       <button class="btn-soft px-2 py-1 text-xs" onclick="simLimpiar()">Vaciar cantidades</button>
       <button class="btn-primary px-3 py-1.5" onclick="simGuardar()">Guardar producción</button>
@@ -2020,8 +2064,17 @@ RENDERERS.simulacion = async function(){
   simPintarEtiqueta();
   simRender();
 };
-window.simPintarEtiqueta = ()=>{ const el=document.getElementById('sim_sem_lbl'); if(el&&simFecha){ const w=isoSemana(simFecha); el.textContent='Semana '+w.n+' · lunes '+lunesDe(simFecha); } };
-window.simLimpiar = ()=>{ simVals={}; simGuardarBorrador(); simRender(); };
+window.simPintarEtiqueta = ()=>{
+  const el=document.getElementById('sim_sem_lbl'); if(el&&simFecha){ const w=isoSemana(simFecha); el.textContent='Semana '+w.n+' · lunes '+lunesDe(simFecha); }
+  const m=document.getElementById('sim_modo'); if(!m || !simFecha) return;
+  const id = simIdSemana(simFecha), w = isoSemana(simFecha);
+  const previa = (window._simProd||[]).find(p=>p.id===id);
+  const pz = previa ? (previa.items||[]).reduce((a,i)=>a+num(i.cantidad),0) : 0;
+  if(simCargadaId && simCargadaId===id) m.innerHTML = '✏️ Estás editando la semana '+w.n+' guardada: al guardar, <b>se reemplaza</b> con lo que ves en la tabla.';
+  else if(previa) m.innerHTML = '➕ La semana '+w.n+' ya tiene <b>'+pz+' pzs</b> guardadas: al guardar, lo de esta tabla <b>se suma</b> a eso.';
+  else m.innerHTML = '';
+};
+window.simLimpiar = ()=>{ simVals={}; simCargadaId=''; simGuardarBorrador(); simPintarEtiqueta(); simRender(); };
 window.simCargarSemana = (id)=>{
   const p = (window._simProd||[]).find(x=>x.id===id); if(!p) return;
   if((simCols.length||simRows.length) && !confirm('Esto reemplaza lo que hay en la tabla. ¿Continuar?')){ document.getElementById('sim_cargar').value=''; return; }
@@ -2031,7 +2084,7 @@ window.simCargarSemana = (id)=>{
     if(!simRows.includes(i.cliente)){ simRows.push(i.cliente); simRowTipo[i.cliente]=i.tipo||''; }
     simVals[kc(i.cliente,i.sabor)] = (simVals[kc(i.cliente,i.sabor)]||0)+num(i.cantidad);
   });
-  simFecha = p.semana || simFecha; document.getElementById('sim_semana').value = simFecha; simPintarEtiqueta();
+  simFecha = p.semana || simFecha; simCargadaId = p.id; document.getElementById('sim_semana').value = simFecha; simPintarEtiqueta();
   simGuardarBorrador(); simRender();
 };
 
@@ -2233,30 +2286,121 @@ window.simGuardar = async()=>{
   if(!items.length){ alert('Agrega cantidades a la tabla primero.'); return; }
   const fecha = document.getElementById('sim_semana').value || simFecha;
   const lunes = lunesDe(fecha), w = isoSemana(fecha);
-  const id = 'prodS'+String(w.n).padStart(2,'0')+(w.y===2026?'':'_'+w.y);
-  const previa = (window._simProd||[]).find(p=>p.id===id);
-  if(previa && !confirm('Ya hay una producción guardada de la semana '+w.n+'. ¿Reemplazarla? (el inventario se ajusta con la diferencia)')) return;
+  const id = simIdSemana(fecha);
+  // Leer lo guardado justo ahora (no lo de cuando se abrió la pantalla)
+  const previa = (await colGet('producciones')).find(p=>p.id===id);
+  const reemplazar = !!previa && simCargadaId===id;   // se cargó esta misma semana en la tabla: la tabla ya trae todo
+  const nuevas = items.reduce((a,i)=>a+i.cantidad,0);
+  let finales = items;
+  if(previa && !reemplazar){
+    const antes = (previa.items||[]).reduce((a,i)=>a+num(i.cantidad),0);
+    if(!confirm('La semana '+w.n+' ya tiene '+antes+' pzs guardadas.\nSe sumarán estas '+nuevas+' pzs (total '+(antes+nuevas)+').\n¿Continuar?')) return;
+    // Acumular: mismo destino + mismo sabor se suman; lo demás se agrega
+    const m = new Map();
+    (previa.items||[]).forEach(i=>{ const k=kc(i.cliente,i.sabor); m.set(k, {...i, cantidad:num(i.cantidad)}); });
+    items.forEach(i=>{ const k=kc(i.cliente,i.sabor); if(m.has(k)){ const x=m.get(k); x.cantidad += i.cantidad; if(!x.tipo) x.tipo=i.tipo; } else m.set(k, {...i}); });
+    finales = [...m.values()];
+  } else if(reemplazar && !confirm('Vas a reemplazar la semana '+w.n+' con lo que ves en la tabla ('+nuevas+' pzs). El inventario se ajusta con la diferencia. ¿Continuar?')) return;
   const sm = Object.fromEntries(simSabores.map(s=>[s.nombre,s]));
   const totales = {}, totalesTipo = {}; let piezas = 0;
-  items.forEach(i=>{ totales[i.sabor]=(totales[i.sabor]||0)+i.cantidad; const k=catDe(sm[i.sabor], i.sabor); totalesTipo[k]=(totalesTipo[k]||0)+i.cantidad; piezas+=i.cantidad; });
+  finales.forEach(i=>{ const c=num(i.cantidad); totales[i.sabor]=(totales[i.sabor]||0)+c; const k=catDe(sm[i.sabor], i.sabor); totalesTipo[k]=(totalesTipo[k]||0)+c; piezas+=c; });
   try{
-    await docSet('producciones', id, {semana:lunes, semanaNum:w.n, items, totales, totalesTipo, piezas});
+    const base = previa ? (({id:_, ...r})=>r)(previa) : {};   // conserva otros campos guardados (costos, entregas marcadas…)
+    await docSet('producciones', id, {...base, semana:lunes, semanaNum:w.n, items:finales, totales, totalesTipo, piezas});
     const insumos = await colGet('insumos'); const insMap = Object.fromEntries(insumos.map(i=>[i.id,i]));
     const consumo = {};
     const acum = (lista, signo)=>lista.forEach(it=>{
       const s = sm[it.sabor]; if(!s) return;
-      (s.insumosUsados||[]).forEach(u=>{ consumo[u.insumoId]=(consumo[u.insumoId]||0)+signo*u.cantidad/(num(s.rinde)||1)*it.cantidad; });
+      (s.insumosUsados||[]).forEach(u=>{ consumo[u.insumoId]=(consumo[u.insumoId]||0)+signo*u.cantidad/(num(s.rinde)||1)*num(it.cantidad); });
     });
-    acum(items, 1); if(previa) acum(previa.items||[], -1);
+    // Al sumar, solo se descuenta del inventario lo nuevo; al reemplazar, la diferencia
+    acum(items, 1); if(reemplazar) acum(previa.items||[], -1);
     for(const [insId, cant] of Object.entries(consumo)){
       const ins = insMap[insId]; if(!ins || !cant) continue;
       const d={...ins}; delete d.id;
       await docSet('insumos', insId, {...d, existencia: num(ins.existencia)-cant});
     }
     simDefaults(); simGuardarBorrador();
-    toast('Producción de la semana '+w.n+' guardada ('+piezas+' pzs).', {tipo:'ok'});
+    toast(previa && !reemplazar ? 'Se sumaron '+nuevas+' pzs a la semana '+w.n+' (ahora '+piezas+' pzs).' : 'Producción de la semana '+w.n+' guardada ('+piezas+' pzs).', {tipo:'ok'});
     window.go('producciones');
   }catch(e){}
+};
+
+// ---- ENTREGAS: lo que hay que entregar en la semana, por producto o por destino ----
+let entSemanaId = '', entModo = 'producto', entData = [];
+window.entVerSemana = id=>{ entSemanaId = id; go('entregas'); };
+RENDERERS.entregas = async function(){
+  $view.innerHTML = `<h2 class="text-lg font-bold mb-3">Entregas</h2><p class="text-sm" style="color:var(--text-soft)">Cargando…</p>`;
+  entData = (await colGet('producciones')).filter(p=>(p.items||[]).length).sort((a,b)=>(b.semana||'').localeCompare(a.semana||''));
+  if(!entData.length){ $view.innerHTML = `<h2 class="text-lg font-bold mb-3">Entregas</h2>`+vacio('🚚','Aún no hay nada por entregar','Guarda una producción en Simulación y aquí verás qué productos llevar y a quién.','Planear producción',"go('simulacion')"); return; }
+  if(!entData.some(p=>p.id===entSemanaId)){
+    const hoy = simIdSemana(ymd(new Date()));
+    entSemanaId = entData.some(p=>p.id===hoy) ? hoy : entData[0].id;
+  }
+  entPintar();
+};
+function entAgrupar(p){
+  const porProd = {}, porDest = {};
+  (p.items||[]).forEach(i=>{
+    const c = num(i.cantidad); if(!c) return;
+    const s = i.sabor||'—', d = i.cliente||'—';
+    (porProd[s] = porProd[s] || {total:0, dest:{}}); porProd[s].total += c; porProd[s].dest[d] = (porProd[s].dest[d]||0)+c;
+    (porDest[d] = porDest[d] || {total:0, prod:{}, tipo:i.tipo||''}); porDest[d].total += c; porDest[d].prod[s] = (porDest[d].prod[s]||0)+c;
+  });
+  const orden = o => Object.entries(o).sort((a,b)=>b[1].total-a[1].total || a[0].localeCompare(b[0],'es'));
+  return {prods: orden(porProd), dests: orden(porDest)};
+}
+function entPintar(){
+  const p = entData.find(x=>x.id===entSemanaId); if(!p) return;
+  const {prods, dests} = entAgrupar(p);
+  const ent = p.entregados || {};
+  const total = prods.reduce((a,[,v])=>a+v.total,0);
+  const hechos = dests.filter(([d])=>ent[d]).length;
+  const pzsHechas = dests.filter(([d])=>ent[d]).reduce((a,[,v])=>a+v.total,0);
+  const ord = (o)=>Object.entries(o).sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0],'es'));
+  const ck = d => ent[d] ? '<span class="ent-ok" title="Entregado">✓</span>' : '';
+  const listaProd = prods.map(([s,v])=>`<details class="ent-card" open>
+      <summary><span class="ent-n">${esc(s)}</span><span class="ent-q"><b>${v.total}</b> pzs<small>${f2(v.total/12)} doc.</small></span></summary>
+      ${ord(v.dest).map(([d,c])=>`<div class="ent-row ${ent[d]?'hecho':''}"><span>${ck(d)}${esc(d)}</span><b>${c}</b></div>`).join('')}
+    </details>`).join('');
+  const listaDest = dests.map(([d,v])=>`<details class="ent-card ${ent[d]?'hecho':''}" ${ent[d]?'':'open'}>
+      <summary><span class="ent-n">${ck(d)}${esc(d)}</span><span class="ent-q"><b>${v.total}</b> pzs<small>${ord(v.prod).length} ${ord(v.prod).length===1?'producto':'productos'}</small></span></summary>
+      ${ord(v.prod).map(([s,c])=>`<div class="ent-row"><span>${esc(s)}</span><b>${c}</b></div>`).join('')}
+      <div class="ent-acc"><button class="${ent[d]?'btn-soft':'btn-primary'} px-3 py-2 text-sm" data-d="${esc(d)}" onclick="entMarcar(this.dataset.d)">${ent[d]?'Deshacer entregado':'✓ Marcar entregado'}</button></div>
+    </details>`).join('');
+  $view.innerHTML = `<h2 class="text-lg font-bold mb-3">Entregas</h2>
+    <div class="ent-top">
+      <select id="ent_sem" onchange="entSemanaId=this.value;entPintar()">${entData.map(x=>`<option value="${x.id}" ${x.id===entSemanaId?'selected':''}>Sem. ${x.semanaNum||''} · lun ${esc((x.semana||'').slice(8,10)+'/'+(x.semana||'').slice(5,7))}${x.id===simIdSemana(ymd(new Date()))?' (esta)':''}</option>`).join('')}</select>
+      <button class="btn-soft px-3 py-2 text-sm" onclick="entCompartir()">Compartir lista</button>
+    </div>
+    <div class="ent-kpis">
+      <div><b>${total}</b><span>piezas</span></div>
+      <div><b>${prods.length}</b><span>productos</span></div>
+      <div><b>${hechos}/${dests.length}</b><span>destinos entregados</span></div>
+    </div>
+    ${hechos ? `<div class="ent-bar"><i style="width:${total?Math.round(pzsHechas/total*100):0}%"></i></div><p class="text-xs mb-3" style="color:var(--text-soft)">${pzsHechas} de ${total} pzs entregadas · faltan ${total-pzsHechas}</p>` : ''}
+    <div class="simm-vista"><button class="${entModo==='producto'?'on':''}" onclick="entModo='producto';entPintar()">Por producto</button><button class="${entModo==='destino'?'on':''}" onclick="entModo='destino';entPintar()">Por destino</button></div>
+    <div>${entModo==='producto' ? listaProd : listaDest}</div>
+    <p class="text-xs mt-3" style="color:var(--text-soft)">Sale de la producción guardada en Simulación. ${entModo==='producto'?'El ✓ indica destinos ya entregados; márcalos en "Por destino".':'Toca un destino para ver u ocultar su detalle.'}</p>`;
+}
+window.entMarcar = async d=>{
+  const p = entData.find(x=>x.id===entSemanaId); if(!p) return;
+  const ent = {...(p.entregados||{})};
+  if(ent[d]) delete ent[d]; else ent[d] = ymd(new Date());
+  const {id, ...data} = p;
+  try{ await docSet('producciones', id, {...data, entregados:ent}); p.entregados = ent; entPintar(); }catch(e){}
+};
+window.entCompartir = async()=>{
+  const p = entData.find(x=>x.id===entSemanaId); if(!p) return;
+  const {prods, dests} = entAgrupar(p);
+  const ord = o=>Object.entries(o).sort((a,b)=>b[1]-a[1]);
+  const txt = entModo==='producto'
+    ? `Entregas semana ${p.semanaNum||''} (${fechaCorta(p.semana||'')})\n\n` + prods.map(([s,v])=>`${s}: ${v.total} pzs\n`+ord(v.dest).map(([d,c])=>`  · ${d}: ${c}`).join('\n')).join('\n\n')
+    : `Entregas semana ${p.semanaNum||''} (${fechaCorta(p.semana||'')})\n\n` + dests.map(([d,v])=>`${(p.entregados||{})[d]?'✓ ':''}${d}: ${v.total} pzs\n`+ord(v.prod).map(([s,c])=>`  · ${s}: ${c}`).join('\n')).join('\n\n');
+  try{
+    if(navigator.share){ await navigator.share({text:txt}); return; }
+    await navigator.clipboard.writeText(txt); toast('Lista copiada. Pégala en WhatsApp o donde la necesites.', {tipo:'ok'});
+  }catch(e){ if(e && e.name==='AbortError') return; try{ await navigator.clipboard.writeText(txt); toast('Lista copiada.', {tipo:'ok'}); }catch(_){ toast('No se pudo copiar la lista.', {tipo:'err'}); } }
 };
 
 // ---- PRODUCCIONES ----
@@ -2278,6 +2422,7 @@ RENDERERS.producciones = async function(){
         <div class="scrollx mt-2"><table><thead><tr><th>Cliente / destino</th><th>Sabores</th><th>Pzs</th></tr></thead>
         <tbody>${Object.entries(porCli).map(([c,m])=>`<tr><td>${esc(c)}</td><td>${Object.entries(m).map(([k,v])=>esc(k)+' ×'+v).join(', ')}</td><td>${Object.values(m).reduce((a,b)=>a+b,0)}</td></tr>`).join('')}</tbody></table></div>
         <p class="text-xs mt-1" style="color:var(--text-soft)">Total: ${Object.entries(tot).map(([k,v])=>`${esc(k)}: ${v}`).join(' · ')}</p>
+        <button class="btn-soft px-3 py-1.5 text-xs mt-2" onclick="entVerSemana('${p.id}')">🚚 Ver lista de entregas</button>
       </details>`;
     }).join('') || vacio('📦','Aún no hay producciones','Planea cuántas piezas hornear en Simulación y guárdala; aquí verás el historial semanal.','Planear producción',"go('simulacion')")}</div>`;
 };
