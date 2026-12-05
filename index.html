@@ -384,6 +384,8 @@
   .ci-res{ margin-top:.8rem; border-top:1px solid var(--border-c); padding-top:.5rem; }
   .ci-row{ display:flex; justify-content:space-between; align-items:baseline; gap:.75rem; padding:.35rem 0; font-size:.88rem; }
   .ci-row b{ white-space:nowrap; }
+  .ci-pred{ color:#3f6b8a; }
+  .ci-predbox{ border-left:3px dashed #3f6b8a; background:rgba(63,107,138,.08); padding:.45rem .6rem; border-radius:6px; margin:.5rem 0; font-size:.8rem; }
   .ci-main{ background:var(--accent-soft, rgba(201,146,47,.14)); border-radius:.5rem; padding:.6rem .6rem; margin:.25rem -.25rem; font-weight:600; }
   .ci-main b{ font-size:1.15rem; }
   .pc-chip{ font-size:.75rem; padding:.3rem .7rem; border-radius:999px; border:1px solid var(--border-c); background:var(--card-bg); }
@@ -1200,7 +1202,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '4dic-c';
+const APP_VERSION = '5dic-a';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -2866,6 +2868,34 @@ function cierreDatos(ventas, producciones){
   });
   return W;
 }
+// Predicción de bruto esperado para semanas que no lo tienen (no hay producción guardada con meta/piezas).
+// Serie semanal: el bruto esperado real si es creíble (≤ $45 por pieza); si no, lo vendido esa semana (cobrado + por cobrar)
+// convertido a bruto con la proporción histórica bruto/vendido. Predicción = 75% promedio ponderado de las últimas
+// 6 semanas con movimiento (la más reciente pesa 6, la anterior 5…) + 25% promedio de todas las semanas anteriores a esas.
+const PRED_CFG = {recientes:6, pesoReciente:.75, maxPorPieza:45};
+function cierrePrediccion(W){
+  const L = Object.values(W).sort((a,b)=>a.k.localeCompare(b.k));
+  const vendido = x => x.cobrado + x.porCobrar;
+  const brutoOk = x => x.bruto>0 && (!x.pzs || x.bruto/x.pzs <= PRED_CFG.maxPorPieza);
+  const conAmbos = L.filter(x=>brutoOk(x) && vendido(x)>0);
+  const sb = conAmbos.reduce((a,x)=>a+x.bruto,0), sv = conAmbos.reduce((a,x)=>a+vendido(x),0);
+  const ratio = sv ? Math.min(2, Math.max(1, sb/sv)) : 1.2;
+  const serie = [];
+  L.forEach(x=>{
+    if(x.bruto<=0){
+      const ult = serie.slice(-PRED_CFG.recientes), viejas = serie.slice(0, -PRED_CFG.recientes);
+      if(ult.length){
+        let sw = 0, sx = 0; ult.forEach((v,i)=>{ sw += i+1; sx += (i+1)*v.val; });
+        const rec = sx/sw, hist = viejas.length ? viejas.reduce((a,v)=>a+v.val,0)/viejas.length : rec;
+        x.pred = Math.round((PRED_CFG.pesoReciente*rec + (1-PRED_CFG.pesoReciente)*hist)/10)*10;
+        x.predInfo = {rec:Math.round(rec), hist:Math.round(hist), semanas:ult.map(v=>'S'+v.n).join(', '), nHist:viejas.length, ratio};
+      }
+    }
+    const val = brutoOk(x) ? x.bruto : vendido(x)*ratio;
+    if(val>0) serie.push({n:x.n, val});
+  });
+  return ratio;
+}
 function cierreCuentas(x, efectivo, costoManual){
   const costo = costoManual!=null && costoManual!=='' ? num(costoManual) : x.costo;
   const total = x.cobrado;
@@ -2881,6 +2911,7 @@ RENDERERS.cierre = async function(){
   async function cargar(){
     const [ventas, producciones, config] = await Promise.all([colGet('ventas'), colGet('producciones'), colGet('config')]);
     W = cierreDatos(ventas, producciones);
+    cierrePrediccion(W);
     const cdoc = config.find(c=>c.id==='cierresSemana') || {};
     cerradas = cdoc.semanas || {};
     // Una sola vez: todo hasta la S39 de 2026 ya estaba cerrado en la hoja; la S40 es la primera abierta
@@ -2903,7 +2934,7 @@ RENDERERS.cierre = async function(){
       ${!ab.length ? vacio('✅','No hay semanas abiertas','Todas las semanas con ventas ya están cerradas.','Ir a Ventas',"go('ventas')") : `
       <div class="chart-card mb-3"><p class="chart-title">Semanas abiertas: bruto esperado contra lo que deberías tener</p>
         <div style="position:relative;height:220px"><canvas id="chCierre"></canvas></div>
-        <p class="text-xs mt-1" style="color:var(--text-soft)">Toca una barra para abrir esa semana.</p></div>
+        <p class="text-xs mt-1" style="color:var(--text-soft)">Toca una barra para abrir esa semana.${ab.some(x=>x.pred)?` <span class="ci-pred">Las barras azules son <b>predicción</b>: semanas sin bruto esperado. Se calcula con 75% del promedio ponderado de tus últimas 6 semanas (la más reciente pesa más) y 25% del promedio de todo lo anterior.</span>`:''}</p></div>
       <div class="ci-weeks">${ab.slice().reverse().map(x=>`<button class="pc-chip ${x.k===st.sel?'on':''}" onclick="ciSel('${x.k}')">S${x.n}</button>`).join('')}</div>
       ${ab.some(x=>x.k<st.sel) ? `<p class="text-xs mb-2" style="color:var(--text-soft)">¿Ya cerraste en tu hoja las semanas anteriores? <button class="ci-link" onclick="ciCerrarViejas()">Cerrar de golpe todas antes de la S${+st.sel.split('-S')[1]}</button></p>` : ''}
       <div id="ciCard"></div>`}
@@ -2917,11 +2948,12 @@ RENDERERS.cierre = async function(){
     applyChartDefaults();
     const el = document.getElementById('chCierre'); if(!el) return;
     new Chart(el, {type:'bar', data:{labels:ab.map(x=>'S'+x.n), datasets:[
-      {label:'Bruto esperado (si se vende todo)', data:ab.map(x=>Math.round(x.bruto)), backgroundColor:PALETTE[0], borderRadius:5},
-      {label:'Deberías tener (cobrado)', data:ab.map(x=>Math.round(x.cobrado)), backgroundColor:PALETTE[5], borderRadius:5},
+      {label:'Bruto esperado (si se vende todo)', data:ab.map(x=>x.bruto>0?Math.round(x.bruto):null), backgroundColor:PALETTE[0], borderRadius:5, stack:'esp'},
+      ...(ab.some(x=>x.bruto<=0 && x.pred) ? [{label:'Predicción de bruto (sin esperado)', data:ab.map(x=>x.bruto<=0 && x.pred ? x.pred : null), backgroundColor:'rgba(63,107,138,.45)', borderColor:'#3f6b8a', borderWidth:2, borderDash:[5,3], borderRadius:5, borderSkipped:false, stack:'esp'}] : []),
+      {label:'Deberías tener (cobrado)', data:ab.map(x=>Math.round(x.cobrado)), backgroundColor:PALETTE[5], borderRadius:5, stack:'cob'},
     ]}, options:{maintainAspectRatio:false, onClick:(e,els)=>{ if(els.length) ciSel(ab[els[0].index].k); },
-      plugins:{legend:{position:'bottom'}, tooltip:{callbacks:{label:c=>c.dataset.label+': '+moneyShort(c.parsed.y)}}},
-      scales:{y:{beginAtZero:true, ticks:{callback:v=>moneyShort(v)}, grid:{color:'rgba(234,217,180,.4)'}}, x:{grid:{display:false}}}}});
+      plugins:{legend:{position:'bottom'}, tooltip:{filter:c=>c.raw!=null, callbacks:{label:c=>c.dataset.label+': '+moneyShort(c.parsed.y)}}},
+      scales:{y:{stacked:true, beginAtZero:true, ticks:{callback:v=>moneyShort(v)}, grid:{color:'rgba(234,217,180,.4)'}}, x:{stacked:true, grid:{display:false}}}}});
   }
   function pintarCard(){
     const x = W[st.sel]; const box = document.getElementById('ciCard'); if(!x || !box) return;
@@ -2936,6 +2968,10 @@ RENDERERS.cierre = async function(){
         <div><p class="sub">Ganancia</p><p class="big" style="color:${neg?'var(--danger)':'var(--ok)'}">${money(r.ganancia)}</p></div>
         <div><p class="sub">Total</p><p class="big">${money(r.total)}</p></div>
       </div>
+      ${x.bruto>0 ? `<div class="ci-row"><span>Bruto esperado (si se vende todo)</span><b>${money(x.bruto)}</b></div>`
+        : x.pred ? `<div class="ci-predbox"><div class="ci-row ci-pred" style="padding:0"><span>Predicción de bruto esperado</span><b>${money(x.pred)}</b></div>
+          <span style="color:var(--text-soft)">No hay bruto esperado esta semana. Es 75% de ${esc(x.predInfo.semanas)} (promedio ponderado ${moneyShort(x.predInfo.rec)}) + 25% de ${x.predInfo.nHist} semanas anteriores (${moneyShort(x.predInfo.hist)}).
+          Semanas sin bruto cuentan como lo vendido × ${x.predInfo.ratio.toFixed(2)}.${x.cobrado+x.porCobrar ? ` Llevas ${Math.round((x.cobrado+x.porCobrar)/x.pred*100)}% de la predicción vendido.` : ''}</span></div>` : ''}
       <p class="text-xs" style="color:var(--text-soft)">Total = ventas ya cobradas de esta semana (${moneyShort(x.efecVentas)} en efectivo y ${moneyShort(x.transfVentas)} en transferencia, según tus ventas).
         ${x.porCobrar?`<br>Aún te deben <b>${money(x.porCobrar)}</b> de esta semana: no entra en el total hasta que lo marques pagado.`:''}
         <br>Costo = ${x.pzs} pzs producidas${x.costoDe==='hoja'?' (costo que traías en tu hoja)':x.costoDe?` ($${CIERRE_COSTO.escuela} ITH/Unison, $${CIERRE_COSTO.otro} lo demás)`:' (no hay producción guardada esta semana)'}.
