@@ -372,6 +372,20 @@
   .pc-leg{ display:flex; gap:.8rem; flex-wrap:wrap; font-size:.72rem; color:var(--text-soft); }
   .pc-tools{ display:flex; gap:.5rem; flex-wrap:wrap; margin-bottom:.7rem; }
   .pc-tools input{ flex:1; min-width:150px; }
+  .ci-weeks{ display:flex; gap:.4rem; overflow-x:auto; padding-bottom:.4rem; margin-bottom:.6rem; -webkit-overflow-scrolling:touch; }
+  .ci-weeks .pc-chip{ flex:0 0 auto; }
+  .ci-tri{ display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; margin:.7rem 0 .5rem; text-align:center; }
+  .ci-tri > div{ border:1px solid var(--border-c); border-radius:.6rem; padding:.5rem .25rem; }
+  .ci-tri .sub{ font-size:.72rem; color:var(--text-soft); }
+  .ci-tri .big{ font-family:var(--font-serif); font-weight:700; font-size:1.02rem; word-break:break-word; }
+  .ci-lbl{ display:block; font-size:.8rem; font-weight:600; margin-top:.75rem; }
+  .ci-lbl input{ display:block; width:100%; margin-top:.3rem; font-size:16px; padding:.6rem .7rem; }
+  .ci-link{ text-decoration:underline; font-size:.75rem; color:var(--text-main); margin-left:.2rem; }
+  .ci-res{ margin-top:.8rem; border-top:1px solid var(--border-c); padding-top:.5rem; }
+  .ci-row{ display:flex; justify-content:space-between; align-items:baseline; gap:.75rem; padding:.35rem 0; font-size:.88rem; }
+  .ci-row b{ white-space:nowrap; }
+  .ci-main{ background:var(--accent-soft, rgba(201,146,47,.14)); border-radius:.5rem; padding:.6rem .6rem; margin:.25rem -.25rem; font-weight:600; }
+  .ci-main b{ font-size:1.15rem; }
   .pc-chip{ font-size:.75rem; padding:.3rem .7rem; border-radius:999px; border:1px solid var(--border-c); background:var(--card-bg); }
   .pc-chip.on{ background:var(--text-main); color:var(--card-bg); border-color:var(--text-main); }
   .pc-p{ background:var(--card-bg); border:1px solid var(--border-c); border-radius:.6rem; margin-bottom:.5rem; overflow:hidden; }
@@ -521,6 +535,7 @@ const MENU = [
   {id:'insumos', label:'Insumos y precios'},
   {id:'ventas', label:'Ventas'},
   {id:'cobrar', label:'Por cobrar'},
+  {id:'cierre', label:'Cierre semanal'},
   {id:'simulacion', label:'Simulación'},
   {id:'producciones', label:'Producciones'},
   {id:'entregas', label:'Entregas'},
@@ -886,10 +901,11 @@ window.delEvento = async id => {
 
 ICONS.mic = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`;
 ICONS.cobrar = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M17 7v8M15 9.5c0-1 .9-1.5 2-1.5s2 .5 2 1.5-1 1.3-2 1.5-2 .5-2 1.5.9 1.5 2 1.5 2-.5 2-1.5"/></svg>`;
+ICONS.cierre = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><circle cx="12" cy="14.5" r="2"/><path d="M7 3l5 3 5-3"/></svg>`;
 ICONS.inicio = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>`;
 ICONS.mas = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>`;
 const NAV_GRUPOS = [
-  {t:'Operación', ids:['ventas','cobrar','simulacion','producciones','entregas','inventario']},
+  {t:'Operación', ids:['ventas','cobrar','cierre','simulacion','producciones','entregas','inventario']},
   {t:'Agenda', ids:['agenda']},
   {t:'Catálogo', ids:['insumos','clientes','equipo']},
   {t:'Análisis', ids:['dashboard']},
@@ -920,7 +936,7 @@ window.abrirMas = ()=>{
   const act = window._vistaActual || 'inicio';
   const ov = document.createElement('div'); ov.className='qover'; ov.id='masOverlay';
   ov.onclick = e=>{ if(e.target===ov) ov.remove(); };
-  const ids = ['entregas','agenda','dashboard','producciones','insumos','clientes','equipo','ventas','cobrar','simulacion','inventario'];
+  const ids = ['cierre','entregas','agenda','dashboard','producciones','insumos','clientes','equipo','ventas','cobrar','simulacion','inventario'];
   ov.innerHTML = `<div class="qsheet more-sheet" style="padding-bottom:2rem">
     <div class="flex justify-between items-center"><h3>Todas las secciones</h3><button class="qchip" onclick="document.getElementById('masOverlay').remove()">✕</button></div>
     <div class="grid-more">${ids.map(id=>`<button class="more-tile ${act===id?'active':''}" onclick="document.getElementById('masOverlay').remove();go('${id}')">${ICONS[id]}<span>${LABEL[id]}</span></button>`).join('')}</div>
@@ -1141,7 +1157,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '3dic-a';
+const APP_VERSION = '4dic-a';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -2758,6 +2774,190 @@ RENDERERS.cobrar = async function(){
       + '\nTotal: '+money(g.total)+'. ¡Gracias!';
     try{ await navigator.clipboard.writeText(txt); toast('Recordatorio copiado. Pégalo en WhatsApp.', {tipo:'ok'}); }
     catch(e){ prompt('Copia el mensaje:', txt); }
+  };
+  await cargar();
+};
+
+// ---- CIERRE SEMANAL: el "Ejercicio de pago" de cada semana de producción ----
+// Costo por pieza (todo incluido) y precio por destino, para semanas que no traen costo/meta guardados.
+const CIERRE_COSTO = {escuela:16, otro:19};
+const CIERRE_PRECIO = {escuela:25, puntoVenta:30, personal:35};
+const esEscuela = c => /^(ith|uni|unison)\b/i.test(String(c||'').trim());
+function semanaDeVenta(v){
+  const f = String(v.fechaProduccion||'').slice(0,10);
+  if(/^\d{4}-\d{2}-\d{2}$/.test(f)){ const w = isoSemana(f); return w.y+'-S'+String(w.n).padStart(2,'0'); }
+  if(v.semanaProduccion){ const y = String(v.fecha||'2026').slice(0,4); return y+'-S'+String(v.semanaProduccion).padStart(2,'0'); }
+  const g = String(v.fecha||'').slice(0,10);
+  if(/^\d{4}-\d{2}-\d{2}$/.test(g)){ const w = isoSemana(g); return w.y+'-S'+String(w.n).padStart(2,'0'); }
+  return '';
+}
+function semanaDeProduccion(p){
+  if(p.semana && /^\d{4}-\d{2}-\d{2}$/.test(p.semana)){ const w = isoSemana(p.semana); return w.y+'-S'+String(w.n).padStart(2,'0'); }
+  return p.semanaNum ? '2026-S'+String(p.semanaNum).padStart(2,'0') : '';
+}
+function lunesDeSemana(k){
+  const [y, s] = k.split('-S').map(Number);
+  const d = new Date(y,0,4); d.setDate(d.getDate() - ((d.getDay()||7)-1) + (s-1)*7);
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+function cierreDatos(ventas, producciones){
+  const W = {};
+  const w = k => W[k] = W[k] || {k, n:+k.split('-S')[1], costo:0, bruto:0, pzs:0, costoDe:'', cobrado:0, porCobrar:0, efecVentas:0, transfVentas:0};
+  producciones.forEach(p=>{
+    const k = semanaDeProduccion(p); if(!k) return; const x = w(k);
+    const filas = p.filas||[];
+    if(filas.some(f=>num(f.costo))){
+      x.costo += filas.reduce((a,f)=>a+num(f.costo),0); x.bruto += filas.reduce((a,f)=>a+num(f.meta),0);
+      x.pzs += filas.reduce((a,f)=>a+num(f.unidades),0); x.costoDe = 'hoja';
+    }else (p.items||[]).forEach(it=>{
+      const c = num(it.cantidad), esc_ = esEscuela(it.cliente);
+      x.pzs += c; x.costo += c*(esc_ ? CIERRE_COSTO.escuela : CIERRE_COSTO.otro);
+      x.bruto += c*(esc_ ? CIERRE_PRECIO.escuela : it.tipo==='personal' ? CIERRE_PRECIO.personal : CIERRE_PRECIO.puntoVenta);
+      x.costoDe = x.costoDe || 'calculado';
+    });
+  });
+  ventas.filter(v=>v.estado==='venta' || v.estado==='pendiente').forEach(v=>{
+    const k = semanaDeVenta(v); if(!k) return; const x = w(k), m = num(v.monto);
+    if(v.pagado){ x.cobrado += m; if(/efect/i.test(v.metodoPago||'')) x.efecVentas += m; else x.transfVentas += m; }
+    else x.porCobrar += m;
+  });
+  return W;
+}
+function cierreCuentas(x, efectivo, costoManual){
+  const costo = costoManual!=null && costoManual!=='' ? num(costoManual) : x.costo;
+  const total = x.cobrado;
+  const reinvertir = Math.min(costo, total);           // no se puede reinvertir más de lo que entró
+  const transf = Math.max(0, reinvertir - num(efectivo)); // lo que falta, de resguardo a reinversión
+  return {costo, total, ganancia: total - costo, reinvertir, transf, efectivo:num(efectivo), efecSobra: Math.max(0, Math.min(num(efectivo), total) - reinvertir), efecDeMas: Math.max(0, num(efectivo) - total)};
+}
+RENDERERS.cierre = async function(){
+  const st = {sel:'', verCerradas:false};
+  const borr = (()=>{ try{ return JSON.parse(localStorage.getItem('cierre_borrador')||'{}'); }catch(e){ return {}; } })();
+  const guardarBorr = ()=>{ try{ localStorage.setItem('cierre_borrador', JSON.stringify(borr)); }catch(e){} };
+  let W = {}, cerradas = {};
+  async function cargar(){
+    const [ventas, producciones, config] = await Promise.all([colGet('ventas'), colGet('producciones'), colGet('config')]);
+    W = cierreDatos(ventas, producciones);
+    cerradas = ((config.find(c=>c.id==='cierresSemana')||{}).semanas) || {};
+    pintar();
+  }
+  const hoyK = (()=>{ const w = isoSemana(new Date().toISOString().slice(0,10)); return w.y+'-S'+String(w.n).padStart(2,'0'); })();
+  const abiertas = ()=>Object.values(W).filter(x=>!cerradas[x.k] && (x.cobrado || x.porCobrar || x.costo)).sort((a,b)=>a.k.localeCompare(b.k));
+  function pintar(){
+    const ab = abiertas();
+    if(!st.sel || !ab.some(x=>x.k===st.sel)){ const pasadas = ab.filter(x=>x.k<hoyK); st.sel = (pasadas[pasadas.length-1] || ab[ab.length-1] || {}).k || ''; }
+    const lista = Object.entries(cerradas).sort((a,b)=>b[0].localeCompare(a[0]));
+    $view.innerHTML = `<h2 class="text-lg font-bold mb-1">Cierre semanal</h2>
+      <p class="text-xs mb-3" style="color:var(--text-soft)">Cuenta tu efectivo, pasa lo que falta a reinversión y cierra la semana. Las semanas son de producción (la semana en que se horneó).</p>
+      ${!ab.length ? vacio('✅','No hay semanas abiertas','Todas las semanas con ventas ya están cerradas.','Ir a Ventas',"go('ventas')") : `
+      <div class="chart-card mb-3"><p class="chart-title">Semanas abiertas: bruto esperado contra lo que deberías tener</p>
+        <div style="position:relative;height:220px"><canvas id="chCierre"></canvas></div>
+        <p class="text-xs mt-1" style="color:var(--text-soft)">Toca una barra para abrir esa semana.</p></div>
+      <div class="ci-weeks">${ab.slice().reverse().map(x=>`<button class="pc-chip ${x.k===st.sel?'on':''}" onclick="ciSel('${x.k}')">S${x.n}</button>`).join('')}</div>
+      ${ab.some(x=>x.k<st.sel) ? `<p class="text-xs mb-2" style="color:var(--text-soft)">¿Ya cerraste en tu hoja las semanas anteriores? <button class="ci-link" onclick="ciCerrarViejas()">Cerrar de golpe todas antes de la S${+st.sel.split('-S')[1]}</button></p>` : ''}
+      <div id="ciCard"></div>`}
+      ${lista.length ? `<details class="card p-3 mt-3" ${st.verCerradas?'open':''} ontoggle="ciVerCerradas(this.open)"><summary class="font-semibold text-sm cursor-pointer">Semanas cerradas (${lista.length})</summary>
+        <div class="scrollx mt-2"><table class="tcards-no" style="font-size:.8rem;white-space:nowrap"><thead><tr><th>Semana</th><th>Total</th><th>Costo</th><th>Ganancia</th><th>Efectivo</th><th>Transferiste</th><th></th></tr></thead><tbody>
+        ${lista.map(([k,c])=>`<tr><td>S${+k.split('-S')[1]} · ${esc(k.slice(0,4))}</td><td>${money(c.total)}</td><td>${money(c.costo)}</td><td>${money(c.ganancia)}</td><td>${c.enBloque?'—':money(c.efectivo)}</td><td>${c.enBloque?'—':money(c.transf)}</td><td><button class="btn-soft px-2 py-1 text-xs" onclick="ciReabrir('${k}')">Reabrir</button></td></tr>`).join('')}
+        </tbody></table></div></details>` : ''}`;
+    if(ab.length){ pintarGrafica(ab); pintarCard(); }
+  }
+  function pintarGrafica(ab){
+    applyChartDefaults();
+    const el = document.getElementById('chCierre'); if(!el) return;
+    new Chart(el, {type:'bar', data:{labels:ab.map(x=>'S'+x.n), datasets:[
+      {label:'Bruto esperado (si se vende todo)', data:ab.map(x=>Math.round(x.bruto)), backgroundColor:PALETTE[0], borderRadius:5},
+      {label:'Deberías tener (cobrado)', data:ab.map(x=>Math.round(x.cobrado)), backgroundColor:PALETTE[5], borderRadius:5},
+    ]}, options:{maintainAspectRatio:false, onClick:(e,els)=>{ if(els.length) ciSel(ab[els[0].index].k); },
+      plugins:{legend:{position:'bottom'}, tooltip:{callbacks:{label:c=>c.dataset.label+': '+moneyShort(c.parsed.y)}}},
+      scales:{y:{beginAtZero:true, ticks:{callback:v=>moneyShort(v)}, grid:{color:'rgba(234,217,180,.4)'}}, x:{grid:{display:false}}}}});
+  }
+  function pintarCard(){
+    const x = W[st.sel]; const box = document.getElementById('ciCard'); if(!x || !box) return;
+    const b = borr[x.k] || {};
+    const r = cierreCuentas(x, b.efectivo, b.costo);
+    const neg = r.ganancia < 0;
+    box.innerHTML = `<div class="card p-3 ci-card">
+      <div class="flex justify-between items-baseline gap-2 flex-wrap"><h3 class="font-bold" style="font-family:var(--font-serif);font-size:1.25rem">Semana ${x.n}</h3>
+        <span class="text-xs" style="color:var(--text-soft)">lunes ${esc(lunesDeSemana(x.k))}${x.k===hoyK?' · semana en curso':''}</span></div>
+      <div class="ci-tri">
+        <div><p class="sub">Costo</p><p class="big">${money(r.costo)}</p></div>
+        <div><p class="sub">Ganancia</p><p class="big" style="color:${neg?'var(--danger)':'var(--ok)'}">${money(r.ganancia)}</p></div>
+        <div><p class="sub">Total</p><p class="big">${money(r.total)}</p></div>
+      </div>
+      <p class="text-xs" style="color:var(--text-soft)">Total = ventas ya cobradas de esta semana (${moneyShort(x.efecVentas)} en efectivo y ${moneyShort(x.transfVentas)} en transferencia, según tus ventas).
+        ${x.porCobrar?`<br>Aún te deben <b>${money(x.porCobrar)}</b> de esta semana: no entra en el total hasta que lo marques pagado.`:''}
+        <br>Costo = ${x.pzs} pzs producidas${x.costoDe==='hoja'?' (costo que traías en tu hoja)':x.costoDe?` ($${CIERRE_COSTO.escuela} ITH/Unison, $${CIERRE_COSTO.otro} lo demás)`:' (no hay producción guardada esta semana)'}.
+        <button class="ci-link" onclick="ciCostoManual()">${b.costo!=null&&b.costo!==''?'Usar costo automático':'Cambiar costo'}</button></p>
+      ${b.costo!=null&&b.costo!=='' ? `<label class="ci-lbl">Costo de esta semana<input type="number" inputmode="decimal" step="any" value="${esc(b.costo)}" oninput="ciCampo('costo',this.value)"></label>`:''}
+      <label class="ci-lbl">¿Cuánto efectivo tienes de esta semana?<input id="ci_efe" type="number" inputmode="decimal" step="any" placeholder="0" value="${b.efectivo!=null?esc(b.efectivo):''}" oninput="ciCampo('efectivo',this.value)"></label>
+      <div id="ciRes">${resultado(r)}</div>
+      <button class="btn-primary w-full mt-3" style="padding:.7rem" onclick="ciCerrar()">Cerrar semana ${x.n}</button>
+    </div>`;
+  }
+  function resultado(r){
+    return `<div class="ci-res">
+      <div class="ci-row"><span>Para reinvertir${r.total<r.costo?' (todo lo cobrado, aún no cubre el costo)':''}</span><b>${money(r.reinvertir)}</b></div>
+      <div class="ci-row"><span>Efectivo que cuentas</span><b>− ${money(r.efectivo)}</b></div>
+      <div class="ci-row ci-main"><span>Transfiere de resguardo a reinversión</span><b>${money(r.transf)}</b></div>
+      <div class="ci-row"><span>${r.ganancia>=0?'Ganancia para ti':'Esta semana todavía no cubre su costo'}</span><b style="color:${r.ganancia<0?'var(--danger)':'var(--ok)'}">${money(r.ganancia)}</b></div>
+      ${r.efecDeMas>0?`<p class="text-xs mt-1" style="color:var(--danger)">Cuentas ${money(r.efecDeMas)} más de efectivo de lo que entró esta semana. Revisa si es de otra semana o si falta registrar una venta.</p>`:''}
+      ${r.efecSobra>0?`<p class="text-xs mt-1" style="color:var(--text-soft)">Tu efectivo pasa de lo que hay que reinvertir: ${money(r.efecSobra)} de ese efectivo ya es ganancia.</p>`:''}
+    </div>`;
+  }
+  window.ciSel = k=>{ st.sel = k; pintar(); const c = document.getElementById('ciCard'); if(c) c.scrollIntoView({behavior:'smooth', block:'nearest'}); };
+  window.ciVerCerradas = o=>{ st.verCerradas = o; };
+  window.ciCampo = (campo, val)=>{
+    const b = borr[st.sel] = borr[st.sel] || {}; b[campo] = val; guardarBorr();
+    const x = W[st.sel]; const el = document.getElementById('ciRes');
+    if(campo==='costo') return pintarCardSinFoco();
+    if(x && el) el.innerHTML = resultado(cierreCuentas(x, b.efectivo, b.costo));
+  };
+  function pintarCardSinFoco(){
+    const a = document.activeElement, pos = a && a.selectionStart, idx = a ? [...document.querySelectorAll('#ciCard input')].indexOf(a) : -1;
+    pintarCard();
+    const i = document.querySelectorAll('#ciCard input')[idx]; if(i){ i.focus(); try{ i.setSelectionRange(pos,pos); }catch(e){} }
+  }
+  window.ciCostoManual = ()=>{
+    const b = borr[st.sel] = borr[st.sel] || {};
+    if(b.costo!=null && b.costo!=='') delete b.costo; else b.costo = String(Math.round(W[st.sel].costo*100)/100);
+    guardarBorr(); pintarCard();
+  };
+  async function guardarCerradas(nuevas){
+    await docSet('config', 'cierresSemana', {semanas:nuevas, actualizado:Date.now()});
+    cerradas = nuevas;
+  }
+  window.ciCerrar = async()=>{
+    const x = W[st.sel]; if(!x) return;
+    const b = borr[x.k] || {};
+    const r = cierreCuentas(x, b.efectivo, b.costo);
+    if(b.efectivo==null || b.efectivo===''){ if(!confirm('No escribiste efectivo. ¿Cerrar la semana '+x.n+' con $0 en efectivo?')) return; }
+    let aviso = '¿Cerrar la semana '+x.n+'?\n\nTotal '+money(r.total)+' · Costo '+money(r.costo)+'\nTransferir a reinversión: '+money(r.transf)+'\nGanancia: '+money(r.ganancia);
+    if(x.porCobrar) aviso += '\n\nOjo: aún te deben '+money(x.porCobrar)+' de esta semana.';
+    if(!confirm(aviso)) return;
+    const nuevas = {...cerradas, [x.k]:{semana:x.n, lunes:lunesDeSemana(x.k), total:r.total, costo:r.costo, ganancia:r.ganancia, efectivo:r.efectivo, transf:r.transf, porCobrar:x.porCobrar, bruto:x.bruto, cerrada:new Date().toISOString().slice(0,10)}};
+    try{
+      await guardarCerradas(nuevas); delete borr[x.k]; guardarBorr();
+      toast('Semana '+x.n+' cerrada. Ya no sale en la gráfica.', {tipo:'ok', accion:{txt:'Deshacer', fn:()=>ciReabrir(x.k, true)}});
+      st.sel = ''; pintar();
+    }catch(e){}
+  };
+  window.ciCerrarViejas = async()=>{
+    const viejas = abiertas().filter(x=>x.k<st.sel); if(!viejas.length) return;
+    if(!confirm('¿Cerrar '+viejas.length+' semanas (de la S'+viejas[0].n+' a la S'+viejas[viejas.length-1].n+') sin contar efectivo?\nSe guardan con sus números de la app y dejan de salir en la gráfica. Puedes reabrir cualquiera después.')) return;
+    const nuevas = {...cerradas}; const hoy = new Date().toISOString().slice(0,10);
+    viejas.forEach(x=>{ const r = cierreCuentas(x, 0); nuevas[x.k] = {semana:x.n, lunes:lunesDeSemana(x.k), total:r.total, costo:r.costo, ganancia:r.ganancia, efectivo:0, transf:0, porCobrar:x.porCobrar, bruto:x.bruto, cerrada:hoy, enBloque:true}; });
+    try{ await guardarCerradas(nuevas); toast(viejas.length+' semanas viejas cerradas.', {tipo:'ok'}); pintar(); }catch(e){}
+  };
+  window.ciReabrir = async(k, sinPreguntar)=>{
+    const c = cerradas[k]; if(!c) return;
+    if(!sinPreguntar && !confirm('¿Reabrir la semana '+(+k.split('-S')[1])+'? Volverá a salir en la gráfica.')) return;
+    const nuevas = {...cerradas}; delete nuevas[k];
+    try{
+      await guardarCerradas(nuevas);
+      borr[k] = {efectivo:String(c.efectivo||''), ...(c.costo!==W[k]?.costo ? {costo:String(c.costo)} : {})}; guardarBorr();
+      st.sel = k; pintar(); toast('Semana '+(+k.split('-S')[1])+' reabierta.', {tipo:'info'});
+    }catch(e){}
   };
   await cargar();
 };
