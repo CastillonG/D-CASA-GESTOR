@@ -1157,7 +1157,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '4dic-a';
+const APP_VERSION = '4dic-b';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -2838,7 +2838,15 @@ RENDERERS.cierre = async function(){
   async function cargar(){
     const [ventas, producciones, config] = await Promise.all([colGet('ventas'), colGet('producciones'), colGet('config')]);
     W = cierreDatos(ventas, producciones);
-    cerradas = ((config.find(c=>c.id==='cierresSemana')||{}).semanas) || {};
+    const cdoc = config.find(c=>c.id==='cierresSemana') || {};
+    cerradas = cdoc.semanas || {};
+    // Una sola vez: todo hasta la S39 de 2026 ya estaba cerrado en la hoja; la S40 es la primera abierta
+    if(!cdoc.inicialS39){
+      const nuevas = {...cerradas}; const hoy = new Date().toISOString().slice(0,10);
+      Object.values(W).filter(x=>x.k<='2026-S39' && !nuevas[x.k]).forEach(x=>{ const r = cierreCuentas(x, 0);
+        nuevas[x.k] = {semana:x.n, lunes:lunesDeSemana(x.k), total:r.total, costo:r.costo, ganancia:r.ganancia, efectivo:0, transf:0, porCobrar:x.porCobrar, bruto:x.bruto, cerrada:hoy, enBloque:true}; });
+      try{ await guardarCerradas(nuevas); }catch(e){}
+    }
     pintar();
   }
   const hoyK = (()=>{ const w = isoSemana(new Date().toISOString().slice(0,10)); return w.y+'-S'+String(w.n).padStart(2,'0'); })();
@@ -2924,7 +2932,7 @@ RENDERERS.cierre = async function(){
     guardarBorr(); pintarCard();
   };
   async function guardarCerradas(nuevas){
-    await docSet('config', 'cierresSemana', {semanas:nuevas, actualizado:Date.now()});
+    await docSet('config', 'cierresSemana', {semanas:nuevas, inicialS39:true, actualizado:Date.now()});
     cerradas = nuevas;
   }
   window.ciCerrar = async()=>{
