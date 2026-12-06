@@ -515,6 +515,7 @@
   .hz-low{ color:var(--danger); font-weight:600; }
   .hz-kg{ color:var(--text-soft); font-weight:400; font-size:.8em; }
   .hz-tag{ font-size:.65rem; padding:.05rem .35rem; border-radius:.3rem; border:1px solid var(--border-c); color:var(--text-soft); font-weight:400; }
+  .hz-tiene{ color:var(--accent); font-weight:600; }
   .hz-alerta{ border-left:4px solid var(--danger); }
   .hz-bien{ border-left:4px solid var(--ok); }
   tr.hz-falta td{ color:var(--danger); }
@@ -2567,86 +2568,98 @@ window.cargarProduccionesIniciales = async()=>{
   RENDERERS.producciones();
 };
 
-// ---- HORNEADORES (Equipo): planear cuánto material darle, registrar entregas, historial y pagos ----
-const HZ_KEY = 'horn_draft_v1';
+// ---- HORNEADORES (Equipo): cada horneador(a) tiene su propio saldo de material ----
+// Entregar material → suma a lo que tiene. Registrar horneada (charolas) → resta de lo que tiene.
+// Simular → cuánto material ocupan X charolas, contra lo que ya tiene, para saber cuánto darle.
+const HZ_KEY = 'horn_draft_v2';
 const PZS_CHAROLA = 24;
-const hz = {sel:'', tab:'planear', lineas:[{sabor:'', pzs:''}], dar:{}, extra:0, bolsa:'auto', etiqueta:'auto', descontar:false, filtro:'', soloDar:false, nota:''};
+const hz = {sel:'', tab:'entregar', lineasH:[{sabor:'', ch:''}], lineasS:[{sabor:'', ch:''}], dar:{}, extra:0, bolsa:'auto', etiqueta:'auto', descontar:false, filtro:'', soloDar:false, nota:''};
 try{ Object.assign(hz, JSON.parse(localStorage.getItem(HZ_KEY)||'{}')); }catch(e){}
-if(!Array.isArray(hz.lineas) || !hz.lineas.length) hz.lineas = [{sabor:'', pzs:''}];
+['lineasH','lineasS'].forEach(k=>{ if(!Array.isArray(hz[k]) || !hz[k].length) hz[k] = [{sabor:'', ch:''}]; });
+if(!hz.dar || typeof hz.dar!=='object') hz.dar = {};
 hz.fecha = ymd(new Date());
 const hzSave = ()=>{ try{ const {fecha, ...r} = hz; localStorage.setItem(HZ_KEY, JSON.stringify(r)); }catch(e){} };
 let hzRecargar = ()=>{};
 let HZ = {cocineros:[], insumos:[], sabores:[], producciones:[], iMap:{}, sMap:{}};
 const hzEsEmpaque = i => /bolsa|etiqueta|caja|celof|empaque|papel|sticker/.test(_acc(i.nombre));
+const porNom = (x,y)=>String(x.nombre||'').localeCompare(String(y.nombre||''),'es');
 const hzN = v => (Math.round(num(v)*10)/10).toLocaleString('es-MX',{maximumFractionDigits:1});
 function hzFmt(v, u){
   u = u||''; const n = Math.round(num(v)*10)/10;
-  if((u==='g'||u==='ml') && Math.abs(n)>=1000) return hzN(n)+' '+u+' <span class="hz-kg">('+(n/1000).toLocaleString('es-MX',{maximumFractionDigits:2})+(u==='g'?' kg':' L')+')</span>';
+  if((u==='g'||u==='ml') && Math.abs(n)>=1000) return hzN(n)+' '+esc(u)+' <span class="hz-kg">('+(n/1000).toLocaleString('es-MX',{maximumFractionDigits:2})+(u==='g'?' kg':' L')+')</span>';
   return hzN(n)+' '+esc(u);
 }
 function hzAuto(clave){
   const v = hz[clave];
-  if(v && v!=='auto') return HZ.iMap[v] ? v : '';
   if(v==='') return '';
+  if(v && v!=='auto') return HZ.iMap[v] ? v : '';
   const re = clave==='bolsa' ? /celof.*chic/ : /^etiqueta/;
   const i = HZ.insumos.find(x=>re.test(_acc(x.nombre)));
   return i ? i.id : '';
 }
-// Cuánto material necesita según lo que va a hornear (recetas de Sabores: insumos por tanda / piezas que rinde)
-function hzCalcular(){
-  const nec = {}; let pzs = 0; const sinReceta = new Set(), desconocidos = new Set();
-  hz.lineas.forEach(l=>{
-    const p = num(l.pzs); if(!l.sabor || p<=0) return; pzs += p;
-    const s = HZ.sMap[l.sabor]; if(!s){ desconocidos.add(l.sabor); return; }
-    const us = s.insumosUsados||[]; if(!us.length){ sinReceta.add(s.nombre); return; }
+const hzCoc = ()=>HZ.cocineros.find(x=>x.id===hz.sel);
+// Lo que tiene la horneadora: todo lo entregado menos lo que se gastó en sus horneadas
+function hzSaldo(c){
+  const s = {};
+  (c && c.insumosEntregados||[]).forEach(e=>{ s[e.insumoId] = (s[e.insumoId]||0) + num(e.cantidad); });
+  (c && c.horneadas||[]).forEach(h=>Object.entries(h.consumo||{}).forEach(([k,v])=>{ s[k] = (s[k]||0) - num(v); }));
+  Object.keys(s).forEach(k=>{ if(Math.abs(s[k])<1e-6) delete s[k]; });
+  return s;
+}
+// Material que ocupan unas charolas (recetas de Sabores: insumos por tanda ÷ piezas que rinde × piezas)
+function hzConsumo(lineas, extra){
+  const nec = {}; let pzs = 0, ch = 0; const sinReceta = new Set();
+  lineas.forEach(l=>{
+    const c = num(l.ch); if(!l.sabor || c<=0) return; const p = c*PZS_CHAROLA; ch += c; pzs += p;
+    const s = HZ.sMap[l.sabor]; const us = s ? (s.insumosUsados||[]) : [];
+    if(!us.length){ sinReceta.add(l.sabor); return; }
     const r = num(s.rinde)||1;
-    us.forEach(u=>{ if(!u.insumoId) return; nec[u.insumoId] = (nec[u.insumoId]||0) + num(u.cantidad)/r*p; });
+    us.forEach(u=>{ if(u.insumoId) nec[u.insumoId] = (nec[u.insumoId]||0) + num(u.cantidad)/r*p; });
   });
   const b = hzAuto('bolsa'), e = hzAuto('etiqueta');
   if(pzs){ if(b) nec[b] = (nec[b]||0)+pzs; if(e) nec[e] = (nec[e]||0)+pzs; }
-  const f = 1 + num(hz.extra)/100;
+  const f = 1 + num(extra)/100;
   Object.keys(nec).forEach(k=>{ nec[k] = Math.ceil(nec[k]*f - 1e-9); });
-  return {nec, pzs, sinReceta:[...sinReceta], desconocidos:[...desconocidos]};
+  return {nec, pzs, ch, sinReceta:[...sinReceta]};
 }
 function hzProdSemana(){
-  const ps = HZ.producciones.filter(p=>(p.items||[]).some(i=>num(i.cantidad)>0));
-  return ps.find(p=>p.id===simIdSemana(hz.fecha||ymd(new Date())));
+  return HZ.producciones.filter(p=>(p.items||[]).some(i=>num(i.cantidad)>0)).find(p=>p.id===simIdSemana(hz.fecha||ymd(new Date())));
 }
+const hzFechaTxt = f=>{ try{ return new Date(f+'T00:00:00').toLocaleDateString('es-MX',{weekday:'short', day:'numeric', month:'short'}); }catch(e){ return f; } };
+
 function hzPintar(){
   const box = document.getElementById('eqSub'); if(!box) return;
-  const cs = HZ.cocineros; const c = cs.find(x=>x.id===hz.sel);
-  const tabs = [['planear','🧮 Planear'],['entregar','📦 Registrar entrega'],['historial','📋 Historial'],['pagos','💵 Pagos']];
+  const cs = HZ.cocineros; const c = hzCoc();
+  const tabs = [['entregar','📦 Entregar material'],['hornear','🔥 Registrar horneada'],['simular','🧮 Simular'],['historial','📋 Lo que tiene'],['pagos','💵 Pagos']];
   box.innerHTML = `
     <div class="card p-3 mb-3">
       <p class="text-xs mb-2" style="color:var(--text-soft)">¿Quién hornea?</p>
       <div class="qchips">${cs.map(x=>`<button class="qchip ${x.id===hz.sel?'on':''}" onclick="hzSel('${x.id}')">👩‍🍳 ${esc(x.nombre)}</button>`).join('')}</div>
       <div class="flex gap-2 mt-2"><input id="c_nombre" placeholder="Agregar horneador(a)" class="text-sm"><button class="btn-soft px-3 py-1.5 text-sm" onclick="addCocinero()">Agregar</button></div>
     </div>
-    ${c ? `<div class="qchips mb-3 hz-tabs">${tabs.map(([k,t])=>`<button class="qchip ${hz.tab===k?'on':''}" onclick="hzTab('${k}')">${t}</button>`).join('')}</div>
-    <div id="hzBody"></div>` : vacio('👩‍🍳','Sin horneadores','Agrega a quien hornea para planear su material y registrar lo que le entregas.','','')}`;
-  if(c) hzPintarBody(c);
+    ${c ? `<div class="qchips mb-3">${tabs.map(([k,t])=>`<button class="qchip ${hz.tab===k?'on':''}" onclick="hzTab('${k}')">${t}</button>`).join('')}</div>
+    <div id="hzBody"></div>` : vacio('👩‍🍳','Sin horneadores','Agrega a quien hornea para llevar el material que tiene.','','')}`;
+  if(c) hzPintarBody();
 }
-function hzPintarBody(c){
-  const body = document.getElementById('hzBody'); if(!body) return;
-  if(hz.tab==='planear') body.innerHTML = hzPlanearHTML();
-  else if(hz.tab==='entregar') body.innerHTML = hzEntregarHTML(c);
-  else if(hz.tab==='historial') body.innerHTML = hzHistorialHTML(c);
-  else body.innerHTML = hzPagosHTML(c);
-  if(hz.tab==='planear'||hz.tab==='entregar'){ hzPintarLineas(); }
-  if(hz.tab==='planear') hzPintarRes();
+function hzPintarBody(){
+  const c = hzCoc(); const body = document.getElementById('hzBody'); if(!c || !body) return;
+  const R = {entregar:hzEntregarHTML, hornear:hzHornearHTML, simular:hzSimularHTML, historial:hzHistorialHTML, pagos:hzPagosHTML};
+  body.innerHTML = (R[hz.tab]||hzEntregarHTML)(c);
+  if(hz.tab==='hornear'||hz.tab==='simular'){ hzPintarLineas(); hzPintarRes(); }
   if(hz.tab==='entregar') hzPintarLista();
 }
 window.hzSel = id=>{ hz.sel = id; hzSave(); hzPintar(); };
-window.hzTab = t=>{ hz.tab = t; hzSave(); hzPintar(); };
+window.hzTab = t=>{ hz.tab = t; hzSave(); hzPintar(); window.scrollTo({top:0}); };
 
-// --- Qué va a hornear (lo usan Planear y Registrar entrega) ---
-function hzLineasBlock(){
+// --- Sabores × charolas (Registrar horneada y Simular, cada una con su propia lista) ---
+const hzLK = ()=> hz.tab==='simular' ? 'lineasS' : 'lineasH';
+function hzLineasBlock(titulo){
   const p = hzProdSemana();
-  return `<p class="hz-h">¿Qué va a hornear?</p>
+  return `<p class="hz-h">${titulo}</p>
     <div id="hzLineas"></div>
     <div class="flex gap-2 flex-wrap mt-1">
       <button class="btn-soft px-3 py-1.5 text-sm" onclick="hzAgregarLinea()">＋ Otro sabor</button>
-      ${p ? `<button class="btn-soft px-3 py-1.5 text-sm" onclick="hzUsarProd()">Usar la producción de la semana ${p.semanaNum||''} (${num(p.piezas)||(p.items||[]).reduce((a,i)=>a+num(i.cantidad),0)} pzs)</button>` : ''}
+      ${p && hz.tab==='simular' ? `<button class="btn-soft px-3 py-1.5 text-sm" onclick="hzUsarProd()">Usar la producción de la semana ${p.semanaNum||''}</button>` : ''}
       <button class="btn-soft px-3 py-1.5 text-sm" onclick="hzLimpiarLineas()">Limpiar</button>
     </div>
     <p id="hzTot" class="text-sm mt-2"></p>`;
@@ -2657,194 +2670,232 @@ function hzPintarLineas(){
   const opts = sel => `<option value="">Sabor…</option>`+grupos.map(([t,lbl])=>{
     const g = HZ.sabores.filter(s=>(s.tipo==='deslactosado'?'deslactosado':'normal')===t);
     return g.length ? `<optgroup label="${lbl}">${g.map(s=>`<option value="${esc(s.nombre)}" ${s.nombre===sel?'selected':''}>${esc(s.nombre)}</option>`).join('')}</optgroup>` : '';
-  }).join('') + (sel && !HZ.sMap[sel] ? `<option value="${esc(sel)}" selected>${esc(sel)} (sin receta)</option>` : '');
-  box.innerHTML = hz.lineas.map((l,i)=>`<div class="hz-line">
+  }).join('') + (sel && !HZ.sMap[sel] ? `<option value="${esc(sel)}" selected>${esc(sel)}</option>` : '');
+  box.innerHTML = hz[hzLK()].map((l,i)=>`<div class="hz-line">
       <select onchange="hzLinea(${i},'sabor',this.value)">${opts(l.sabor)}</select>
-      <button class="hz-step" onclick="hzPaso(${i},-12)" aria-label="Quitar 12">−</button>
-      <input type="number" inputmode="numeric" min="0" placeholder="pzs" value="${l.pzs===''?'':num(l.pzs)}" oninput="hzLinea(${i},'pzs',this.value)">
-      <button class="hz-step" onclick="hzPaso(${i},12)" aria-label="Sumar 12">＋</button>
+      <button class="hz-step" onclick="hzPaso(${i},-1)" aria-label="Quitar una charola">−</button>
+      <input type="number" inputmode="decimal" step="0.5" min="0" placeholder="charolas" value="${l.ch===''?'':num(l.ch)}" oninput="hzLinea(${i},'ch',this.value)">
+      <button class="hz-step" onclick="hzPaso(${i},1)" aria-label="Sumar una charola">＋</button>
       <button class="hz-x" onclick="hzQuitarLinea(${i})" aria-label="Quitar sabor">✕</button>
-    </div>`).join('') + `<p class="text-xs" style="color:var(--text-soft)">Los botones − / ＋ cambian de 12 en 12 (una receta).</p>`;
+    </div>`).join('') + `<p class="text-xs" style="color:var(--text-soft)">Escribe charolas (1 charola = ${PZS_CHAROLA} pzs; puedes poner medias, ej. 0.5).</p>`;
   hzPintarTot();
 }
 function hzPintarTot(){
   const el = document.getElementById('hzTot'); if(!el) return;
-  const pzs = hz.lineas.reduce((a,l)=>a+(l.sabor?num(l.pzs):0),0);
-  el.innerHTML = pzs ? `Total: <b>${pzs} pzs</b> · ${hzN(pzs/PZS_CHAROLA)} charolas de ${PZS_CHAROLA} · ${hzN(pzs/12)} recetas de 12` : '<span style="color:var(--text-soft)">Elige sabor y piezas.</span>';
+  const ch = hz[hzLK()].reduce((a,l)=>a+(l.sabor?num(l.ch):0),0);
+  el.innerHTML = ch ? `Total: <b>${hzN(ch)} charolas</b> = ${hzN(ch*PZS_CHAROLA)} pzs${ch>=4?` · ${hzN(ch/4)} ${ch===4?'tanda':'tandas'} de 4 charolas`:''}` : '<span style="color:var(--text-soft)">Elige sabor y charolas.</span>';
 }
-const hzRefrescar = ()=>{ hzSave(); hzPintarTot(); if(hz.tab==='planear') hzPintarRes(); if(hz.tab==='entregar') hzPintarLista(); };
-window.hzLinea = (i,campo,val)=>{ if(!hz.lineas[i]) return; hz.lineas[i][campo] = campo==='pzs' ? (val===''?'':Math.max(0,num(val))) : val; hzRefrescar(); };
-window.hzPaso = (i,d)=>{ const l = hz.lineas[i]; if(!l) return; l.pzs = Math.max(0, num(l.pzs)+d); hzPintarLineas(); hzRefrescar(); };
-window.hzAgregarLinea = ()=>{ hz.lineas.push({sabor:'', pzs:''}); hzPintarLineas(); hzSave(); };
-window.hzQuitarLinea = i=>{ hz.lineas.splice(i,1); if(!hz.lineas.length) hz.lineas=[{sabor:'', pzs:''}]; hzPintarLineas(); hzRefrescar(); };
-window.hzLimpiarLineas = ()=>{ hz.lineas=[{sabor:'', pzs:''}]; hzPintarLineas(); hzRefrescar(); };
+const hzRefrescar = ()=>{ hzSave(); hzPintarTot(); hzPintarRes(); };
+window.hzLinea = (i,campo,val)=>{ const l = hz[hzLK()][i]; if(!l) return; l[campo] = campo==='ch' ? (val===''?'':Math.max(0,num(val))) : val; hzRefrescar(); };
+window.hzPaso = (i,d)=>{ const l = hz[hzLK()][i]; if(!l) return; l.ch = Math.max(0, num(l.ch)+d); hzPintarLineas(); hzRefrescar(); };
+window.hzAgregarLinea = ()=>{ hz[hzLK()].push({sabor:'', ch:''}); hzPintarLineas(); hzSave(); };
+window.hzQuitarLinea = i=>{ const L = hz[hzLK()]; L.splice(i,1); if(!L.length) L.push({sabor:'', ch:''}); hzPintarLineas(); hzRefrescar(); };
+window.hzLimpiarLineas = ()=>{ hz[hzLK()] = [{sabor:'', ch:''}]; hzPintarLineas(); hzRefrescar(); };
 window.hzUsarProd = ()=>{
   const p = hzProdSemana(); if(!p) return;
   const t = {}; (p.items||[]).forEach(i=>{ const c=num(i.cantidad); if(c>0 && i.sabor) t[i.sabor]=(t[i.sabor]||0)+c; });
-  hz.lineas = Object.entries(t).sort((a,b)=>b[1]-a[1]).map(([sabor,pzs])=>({sabor, pzs}));
-  if(!hz.lineas.length) hz.lineas=[{sabor:'', pzs:''}];
+  hz[hzLK()] = Object.entries(t).sort((a,b)=>b[1]-a[1]).map(([sabor,pz])=>({sabor, ch:Math.ceil(pz/PZS_CHAROLA*2)/2}));
+  if(!hz[hzLK()].length) hz[hzLK()] = [{sabor:'', ch:''}];
   hzPintarLineas(); hzRefrescar();
 };
-
-// --- PLANEAR: cuánto debería darle de cada insumo ---
-function hzPlanearHTML(){
+function hzEmpaqueBlock(conExtra){
   const emp = HZ.insumos.filter(hzEsEmpaque);
-  const selEmp = clave => { const v = hzAuto(clave); return `<option value="" ${v===''?'selected':''}>Ninguna</option>`+emp.map(i=>`<option value="${i.id}" ${i.id===v?'selected':''}>${esc(i.nombre)}</option>`).join(''); };
-  return `<div class="card p-3 mb-3">
-      ${hzLineasBlock()}
-      <p class="hz-h mt-3">Empaque por pieza</p>
-      <div class="hz-grid2">
-        <label class="text-xs">Bolsa (1 por pieza)<select onchange="hzOpc('bolsa',this.value)">${selEmp('bolsa')}</select></label>
-        <label class="text-xs">Etiqueta (1 por pieza)<select onchange="hzOpc('etiqueta',this.value)">${selEmp('etiqueta')}</select></label>
-      </div>
-      <p class="hz-h mt-3">Colchón extra</p>
-      <div class="qchips">${[0,5,10].map(x=>`<button class="qchip ${num(hz.extra)===x?'on':''}" onclick="hzOpc('extra',${x})">${x?'+'+x+'%':'Exacto'}</button>`).join('')}</div>
+  const sel = clave => { const v = hzAuto(clave); return `<option value="" ${v===''?'selected':''}>Ninguna</option>`+emp.map(i=>`<option value="${i.id}" ${i.id===v?'selected':''}>${esc(i.nombre)}</option>`).join(''); };
+  return `<details class="mt-3"><summary class="text-xs cursor-pointer" style="color:var(--text-soft)">Empaque por pieza${conExtra?' y colchón':''}: ${esc((HZ.iMap[hzAuto('bolsa')]||{}).nombre||'sin bolsa')} + ${esc((HZ.iMap[hzAuto('etiqueta')]||{}).nombre||'sin etiqueta')}${conExtra&&num(hz.extra)?' · +'+num(hz.extra)+'%':''}</summary>
+    <div class="hz-grid2 mt-2">
+      <label class="text-xs">Bolsa (1 por pieza)<select onchange="hzOpc('bolsa',this.value)">${sel('bolsa')}</select></label>
+      <label class="text-xs">Etiqueta (1 por pieza)<select onchange="hzOpc('etiqueta',this.value)">${sel('etiqueta')}</select></label>
     </div>
-    <div id="hzRes"></div>`;
+    ${conExtra?`<p class="text-xs mt-2">Colchón extra</p><div class="qchips mt-1">${[0,5,10].map(x=>`<button class="qchip ${num(hz.extra)===x?'on':''}" onclick="hzOpc('extra',${x})">${x?'+'+x+'%':'Exacto'}</button>`).join('')}</div>`:''}
+  </details>`;
 }
-window.hzOpc = (k,v)=>{ hz[k] = k==='extra' ? num(v) : v; hzSave(); hzPintarBody(HZ.cocineros.find(x=>x.id===hz.sel)); };
+window.hzOpc = (k,v)=>{ hz[k] = k==='extra' ? num(v) : v; hzSave(); hzPintarBody(); };
 function hzPintarRes(){
   const box = document.getElementById('hzRes'); if(!box) return;
-  const {nec, pzs, sinReceta, desconocidos} = hzCalcular();
-  if(!pzs){ box.innerHTML = `<div class="card p-3 text-sm" style="color:var(--text-soft)">Escribe qué va a hornear y aquí te digo cuánto darle de cada insumo, comparado con tu inventario.</div>`; return; }
-  const filas = Object.entries(nec).map(([k,v])=>{ const i = HZ.iMap[k]; return i ? {i, v, st:num(i.existencia), emp:hzEsEmpaque(i)} : null; }).filter(Boolean)
-    .sort((a,b)=>(a.emp-b.emp) || porNom(a.i,b.i));
-  const faltan = filas.filter(f=>f.st < f.v);
-  const fila = f=>{ const falta = f.st < f.v; const queda = f.st - f.v;
-    return `<tr class="${falta?'hz-falta':''}"><td>${esc(f.i.nombre)}${f.emp?' <span class="hz-tag">empaque</span>':''}</td><td><b>${hzFmt(f.v, f.i.unidad)}</b></td><td>${hzFmt(f.st, f.i.unidad)}</td><td>${falta ? `⚠️ faltan ${hzFmt(f.v - Math.max(0,f.st), f.i.unidad)}` : `✓ quedan ${hzFmt(queda, f.i.unidad)}`}</td></tr>`; };
-  box.innerHTML = `
-    ${faltan.length ? `<div class="card p-3 mb-3 hz-alerta"><b>⚠️ No te alcanza para ${faltan.length} insumo${faltan.length>1?'s':''}:</b> ${faltan.map(f=>esc(f.i.nombre)).join(', ')}.${faltan.some(f=>f.st<0)?' <span class="text-xs">(Si el inventario sale negativo, conviene hacer un conteo.)</span>':''}</div>`
-      : `<div class="card p-3 mb-3 hz-bien">✓ Te alcanza todo lo del inventario para ${pzs} pzs.</div>`}
-    ${sinReceta.length||desconocidos.length ? `<div class="card p-3 mb-3 text-sm">Sin receta capturada (no se calcula su material): <b>${[...sinReceta,...desconocidos].map(esc).join(', ')}</b>. Agrégale insumos en Insumos → Sabores.</div>` : ''}
-    <div class="card p-3">
-      <div class="flex items-center justify-between gap-2 flex-wrap mb-2"><p class="font-semibold text-sm">Lo que debería darle · ${pzs} pzs</p>
-        <div class="flex gap-2 flex-wrap"><button class="btn-soft px-3 py-1.5 text-sm" onclick="hzCopiar()">📋 Copiar lista</button><button class="btn-primary px-3 py-1.5 text-sm" onclick="hzPasarAEntrega()">Registrar como entrega →</button></div></div>
-      <div class="scrollx"><table><thead><tr><th>Insumo</th><th>Darle</th><th>Tengo</th><th>Después</th></tr></thead><tbody>${filas.map(fila).join('')}</tbody></table></div>
-      <p class="text-xs mt-2" style="color:var(--text-soft)">Calculado con las recetas de cada sabor (insumos por tanda ÷ piezas que rinde) × piezas, redondeado hacia arriba${num(hz.extra)?', +'+num(hz.extra)+'% de colchón':''}. "Tengo" es la existencia actual del inventario.</p>
-    </div>`;
+  const c = hzCoc(); const saldo = hzSaldo(c);
+  const sim = hz.tab==='simular';
+  const {nec, pzs, ch, sinReceta} = hzConsumo(hz[hzLK()], sim ? hz.extra : 0);
+  if(!ch){ box.innerHTML = `<div class="card p-3 text-sm" style="color:var(--text-soft)">${sim ? 'Escribe cuántas charolas quieres que haga y te digo cuánto material ocupa, cuánto ya tiene y cuánto darle.' : 'Escribe las charolas que hizo y te muestro cuánto se le descuenta y cuánto le queda.'}</div>`; return; }
+  const filas = Object.entries(nec).map(([k,v])=>{ const i = HZ.iMap[k]; return i ? {k, i, v, tiene:num(saldo[k]), st:num(i.existencia), emp:hzEsEmpaque(i)} : null; }).filter(Boolean).sort((a,b)=>(a.emp-b.emp) || porNom(a.i,b.i));
+  filas.forEach(f=>{ f.d = Math.max(0, f.v - Math.max(0, f.tiene)); });
+  const aviso = sinReceta.length ? `<div class="card p-3 mb-3 text-sm">Sin receta capturada (no se calcula su material): <b>${sinReceta.map(esc).join(', ')}</b>. Agrégale insumos en Insumos → Sabores.</div>` : '';
+  if(sim){
+    const darle = filas.filter(f=>f.d>0);
+    const noAlcanza = darle.filter(f=>f.st < f.d);
+    box.innerHTML = `
+      <div class="card p-3 mb-3 ${darle.length?'hz-alerta':'hz-bien'}">${darle.length ? `<b>Para ${hzN(ch)} charolas tienes que darle ${darle.length} insumo${darle.length>1?'s':''}.</b>${noAlcanza.length?`<br><span class="hz-low">⚠️ Tu inventario no alcanza para: ${noAlcanza.map(f=>esc(f.i.nombre)).join(', ')}.</span>`:''}` : `<b>✓ Con lo que ya tiene le alcanza para ${hzN(ch)} charolas.</b> No necesitas darle nada.`}</div>
+      ${aviso}
+      <div class="card p-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap mb-2"><p class="font-semibold text-sm">${hzN(ch)} charolas · ${hzN(pzs)} pzs</p>
+          <div class="flex gap-2 flex-wrap"><button class="btn-soft px-3 py-1.5 text-sm" onclick="hzCopiar()">📋 Copiar</button>${darle.length?`<button class="btn-primary px-3 py-1.5 text-sm" onclick="hzPasarAEntrega()">Entregarle esto →</button>`:''}</div></div>
+        <div class="scrollx"><table><thead><tr><th>Insumo</th><th>Ocupa</th><th>Ella tiene</th><th>Darle</th><th>Tu inventario</th></tr></thead><tbody>${filas.map(f=>{ const d = f.d; const falta = f.st < d;
+          return `<tr class="${falta?'hz-falta':''}"><td>${esc(f.i.nombre)}</td><td>${hzFmt(f.v,f.i.unidad)}</td><td>${hzFmt(f.tiene,f.i.unidad)}</td><td><b>${d?hzFmt(d,f.i.unidad):'✓ nada'}</b></td><td>${hzFmt(f.st,f.i.unidad)}${falta?' ⚠️':''}</td></tr>`; }).join('')}</tbody></table></div>
+        <p class="text-xs mt-2" style="color:var(--text-soft)">Ocupa = recetas de cada sabor × piezas, redondeado hacia arriba${num(hz.extra)?', +'+num(hz.extra)+'% de colchón':''}. Darle = lo que ocupa menos lo que ella ya tiene (si sale negativo, cuenta como cero).</p>
+      </div>`;
+  } else {
+    const negativos = filas.filter(f=>f.tiene - f.v < 0);
+    box.innerHTML = `
+      ${negativos.length ? `<div class="card p-3 mb-3 hz-alerta">⚠️ Según lo que le has entregado, no le alcanzaba para: <b>${negativos.map(f=>esc(f.i.nombre)).join(', ')}</b>. Quedará en negativo; puede que le hayas dado material sin registrarlo.</div>` : ''}
+      ${aviso}
+      <div class="card p-3">
+        <p class="font-semibold text-sm mb-2">Se le descuenta · ${hzN(ch)} charolas (${hzN(pzs)} pzs)</p>
+        <div class="scrollx"><table><thead><tr><th>Insumo</th><th>Tenía</th><th>Gasta</th><th>Le queda</th></tr></thead><tbody>${filas.map(f=>{ const q = f.tiene - f.v;
+          return `<tr class="${q<0?'hz-falta':''}"><td>${esc(f.i.nombre)}</td><td>${hzFmt(f.tiene,f.i.unidad)}</td><td>${hzFmt(f.v,f.i.unidad)}</td><td><b>${hzFmt(q,f.i.unidad)}</b></td></tr>`; }).join('')}</tbody></table></div>
+      </div>`;
+  }
 }
-const porNom = (x,y)=>String(x.nombre||'').localeCompare(String(y.nombre||''),'es');
-window.hzPasarAEntrega = ()=>{ const {nec} = hzCalcular(); hz.dar = {...nec}; hz.soloDar = true; hz.tab = 'entregar'; hzSave(); hzPintar(); toast('Listo: llené el material con lo calculado. Ajusta lo que le diste de verdad y guarda.', {tipo:'ok'}); };
+window.hzPasarAEntrega = ()=>{
+  const saldo = hzSaldo(hzCoc()); const {nec} = hzConsumo(hz.lineasS, hz.extra);
+  hz.dar = {}; Object.entries(nec).forEach(([k,v])=>{ const d = Math.ceil(v - Math.max(0, num(saldo[k]))); if(d>0) hz.dar[k] = d; });
+  hz.soloDar = true; hz.tab = 'entregar'; hzSave(); hzPintar(); window.scrollTo({top:0});
+  toast('Llené lo que hay que darle. Ajusta si le diste otra cantidad y guarda.', {tipo:'ok'});
+};
 window.hzCopiar = async()=>{
-  const {nec, pzs} = hzCalcular(); const c = HZ.cocineros.find(x=>x.id===hz.sel);
-  const sab = hz.lineas.filter(l=>l.sabor && num(l.pzs)>0).map(l=>'• '+l.sabor+': '+num(l.pzs)+' pzs').join('\n');
-  const mat = Object.entries(nec).map(([k,v])=>HZ.iMap[k]?[HZ.iMap[k],v]:null).filter(Boolean).sort((a,b)=>porNom(a[0],b[0])).map(([i,v])=>'• '+i.nombre+': '+hzN(v)+' '+(i.unidad||'')).join('\n');
-  const txt = 'Hornear'+(c?' ('+c.nombre+')':'')+' · '+pzs+' pzs\n'+sab+'\n\nMaterial:\n'+mat;
+  const c = hzCoc(); const saldo = hzSaldo(c); const {nec, ch, pzs} = hzConsumo(hz.lineasS, hz.extra);
+  const sab = hz.lineasS.filter(l=>l.sabor && num(l.ch)>0).map(l=>'• '+l.sabor+': '+hzN(l.ch)+' charolas').join('\n');
+  const mat = Object.entries(nec).map(([k,v])=>HZ.iMap[k]?[HZ.iMap[k], Math.max(0, v-Math.max(0, num(saldo[k])))]:null).filter(x=>x && x[1]>0).sort((a,b)=>porNom(a[0],b[0])).map(([i,v])=>'• '+i.nombre+': '+hzN(v)+' '+(i.unidad||'')).join('\n');
+  const txt = 'Hornear'+(c?' ('+c.nombre+')':'')+': '+hzN(ch)+' charolas ('+hzN(pzs)+' pzs)\n'+sab+'\n\nMaterial que te doy:\n'+(mat||'• Nada, ya tienes todo');
   try{ await navigator.clipboard.writeText(txt); toast('Lista copiada. Pégala en WhatsApp.', {tipo:'ok'}); }catch(e){ prompt('Copia la lista:', txt); }
 };
 
-// --- REGISTRAR ENTREGA: lo que le di + qué va a hornear, con el stock actual de todo ---
+// --- 1. ENTREGAR MATERIAL: suma a lo que tiene ---
 function hzEntregarHTML(c){
   return `<div class="card p-3 mb-3">
-      <label class="text-xs">Fecha de la entrega<input type="date" id="hz_fecha" value="${hz.fecha}" onchange="hz.fecha=this.value"></label>
-      <div class="mt-3">${hzLineasBlock()}</div>
-    </div>
-    <div class="card p-3 mb-3">
-      <div class="flex items-center justify-between gap-2 flex-wrap"><p class="hz-h" style="margin:0">Material que le doy a ${esc(c.nombre)}</p>
-        <div class="flex gap-2 flex-wrap"><button class="btn-soft px-3 py-1.5 text-sm" onclick="hzLlenar()">Llenar con lo calculado</button><button class="btn-soft px-3 py-1.5 text-sm" onclick="hzVaciar()">Vaciar</button></div></div>
+      <p class="hz-h">Material que le doy a ${esc(c.nombre)}</p>
+      <label class="text-xs">Fecha<input type="date" id="hz_fecha" value="${hz.fecha}" onchange="hz.fecha=this.value"></label>
       <div class="flex gap-2 mt-2 items-center flex-wrap"><input id="hz_buscar" placeholder="Buscar insumo…" value="${esc(hz.filtro||'')}" oninput="hz.filtro=this.value;hzPintarLista()" style="flex:1;min-width:0">
         <label class="text-xs flex items-center gap-1"><input type="checkbox" ${hz.soloDar?'checked':''} onchange="hz.soloDar=this.checked;hzSave();hzPintarLista()"> Solo lo que le doy</label></div>
       <div id="hzLista" class="mt-2"></div>
     </div>
     <div class="card p-3 mb-3">
       <label class="text-xs">Nota (opcional)<input id="hz_nota" value="${esc(hz.nota||'')}" oninput="hz.nota=this.value;hzSave()" placeholder="Ej. le faltó mantequilla, la compra ella"></label>
-      <label class="text-sm flex items-start gap-2 mt-3"><input type="checkbox" ${hz.descontar?'checked':''} onchange="hz.descontar=this.checked;hzSave()" style="margin-top:.2rem"><span>Descontar este material del inventario<br><span class="text-xs" style="color:var(--text-soft)">Déjalo apagado si vas a guardar la producción en Simulación: esa ya descuenta lo que se hornea y se contaría dos veces.</span></span></label>
-      <button class="btn-primary w-full mt-3 py-2" onclick="hzGuardarEntrega()">Guardar entrega</button>
+      <label class="text-sm flex items-start gap-2 mt-3"><input type="checkbox" ${hz.descontar?'checked':''} onchange="hz.descontar=this.checked;hzSave()" style="margin-top:.2rem"><span>Sacarlo también de mi inventario<br><span class="text-xs" style="color:var(--text-soft)">Déjalo apagado si vas a guardar la producción en Simulación: esa ya descuenta lo que se hornea y se contaría dos veces.</span></span></label>
+      <div class="flex gap-2 mt-3"><button class="btn-soft px-3 py-2 text-sm" onclick="hzVaciar()">Vaciar</button><button class="btn-primary flex-1 py-2" onclick="hzGuardarEntrega()">Guardar entrega</button></div>
     </div>`;
 }
 function hzPintarLista(){
   const box = document.getElementById('hzLista'); if(!box) return;
-  const {nec} = hzCalcular();
+  const saldo = hzSaldo(hzCoc());
   const q = _acc(hz.filtro||'');
   const ver = HZ.insumos.filter(i=>(!q || _acc(i.nombre).includes(q)) && (!hz.soloDar || num(hz.dar[i.id])>0));
-  const fila = i=>{ const st = num(i.existencia), d = hz.dar[i.id], sug = nec[i.id];
+  const fila = i=>{ const st = num(i.existencia), d = hz.dar[i.id], t = num(saldo[i.id]);
     return `<div class="hz-row ${num(d)>0?'on':''}">
       <div class="nm"><div class="text-sm">${esc(i.nombre)}</div>
-        <div class="text-xs"><span class="${st<=0?'hz-low':''}" style="${st>0?'color:var(--text-soft)':''}">Stock: ${hzFmt(st, i.unidad)}</span>${sug?` · <span style="color:var(--accent)">sugerido ${hzFmt(sug, i.unidad)}</span>`:''}${num(d)>0 && num(d)>st?' · <span class="hz-low">más de lo que hay</span>':''}</div></div>
+        <div class="text-xs"><span class="hz-tiene ${t<0?'hz-low':''}">Ella tiene: ${hzFmt(t, i.unidad)}</span> · <span class="${st<=0?'hz-low':''}" style="${st>0?'color:var(--text-soft)':''}">Tu inventario: ${hzFmt(st, i.unidad)}</span>${num(d)>0 && num(d)>st?' · <span class="hz-low">más de lo que tienes</span>':''}</div></div>
       <input type="number" inputmode="decimal" step="any" min="0" placeholder="0" value="${d==null||d===''?'':num(d)}" oninput="hzDar('${i.id}',this)"><span class="un">${esc(i.unidad||'')}</span>
     </div>`; };
   const ing = ver.filter(i=>!hzEsEmpaque(i)), emp = ver.filter(hzEsEmpaque);
   const nDar = Object.values(hz.dar).filter(v=>num(v)>0).length;
   box.innerHTML = (ver.length ? `${ing.length?`<p class="hz-sub">Ingredientes</p>${ing.map(fila).join('')}`:''}${emp.length?`<p class="hz-sub">Empaque (bolsas, etiquetas, cajas)</p>${emp.map(fila).join('')}`:''}`
-    : `<p class="text-sm" style="color:var(--text-soft)">${hz.soloDar?'Aún no anotas material. Quita "Solo lo que le doy" para ver todo el inventario.':'No hay insumos con ese nombre.'}</p>`)
+    : `<p class="text-sm" style="color:var(--text-soft)">${hz.soloDar?'Aún no anotas material. Quita "Solo lo que le doy" para ver todo.':'No hay insumos con ese nombre.'}</p>`)
     + `<p class="text-xs mt-2" style="color:var(--text-soft)">${nDar} insumo${nDar===1?'':'s'} anotado${nDar===1?'':'s'}.</p>`;
 }
 window.hzDar = (id, el)=>{ const v = el.value; if(v==='' || num(v)<=0) delete hz.dar[id]; else hz.dar[id] = num(v); el.closest('.hz-row').classList.toggle('on', num(v)>0); hzSave(); };
-window.hzLlenar = ()=>{ const {nec} = hzCalcular(); if(!Object.keys(nec).length){ alert('Primero escribe qué va a hornear (sabores con receta).'); return; } hz.dar = {...hz.dar, ...nec}; hzSave(); hzPintarLista(); };
-window.hzVaciar = ()=>{ if(Object.keys(hz.dar).length && !confirm('¿Borrar las cantidades que anotaste?')) return; hz.dar = {}; hz.soloDar = false; hzSave(); hzPintarBody(HZ.cocineros.find(x=>x.id===hz.sel)); };
+window.hzVaciar = ()=>{ if(Object.keys(hz.dar).length && !confirm('¿Borrar las cantidades que anotaste?')) return; hz.dar = {}; hz.soloDar = false; hzSave(); hzPintarBody(); };
 async function hzAjustarInventario(lista, signo){
   const fr = Object.fromEntries((await colGet('insumos')).map(i=>[i.id,i]));
   for(const {insumoId, cantidad} of lista){ const ins = fr[insumoId]; if(!ins) continue; const d = {...ins}; delete d.id; await docSet('insumos', insumoId, {...d, existencia: num(ins.existencia) + signo*num(cantidad)}); }
 }
+async function hzDocFresco(){ const c = (await colGet('cocineros')).find(x=>x.id===hz.sel); if(!c) return null; const d = {...c}; delete d.id; return d; }
 window.hzGuardarEntrega = async()=>{
-  const c = HZ.cocineros.find(x=>x.id===hz.sel); if(!c){ alert('Elige a quién le entregas.'); return; }
   const insumos = Object.entries(hz.dar).map(([k,v])=>({insumoId:k, cantidad:num(v)})).filter(x=>x.cantidad>0 && HZ.iMap[x.insumoId]);
-  const hornear = hz.lineas.filter(l=>l.sabor && num(l.pzs)>0).map(l=>({sabor:l.sabor, pzs:num(l.pzs)}));
-  if(!insumos.length && !hornear.length){ alert('Escribe qué va a hornear o cuánto material le das.'); return; }
+  if(!insumos.length){ alert('Escribe cuánto le das de al menos un insumo.'); return; }
   const fecha = (document.getElementById('hz_fecha')||{}).value || ymd(new Date());
   const eid = uid();
   try{
-    const fresh = (await colGet('cocineros')).find(x=>x.id===c.id) || c; const d = {...fresh}; delete d.id;
-    const sueltas = (d.insumosEntregados||[]).concat(insumos.map(x=>({id:uid(), fecha, insumoId:x.insumoId, cantidad:x.cantidad, entregaId:eid})));
-    const entregas = (d.entregasHorno||[]).concat([{id:eid, fecha, hornear, insumos, nota:hz.nota||'', descontado:!!hz.descontar, creado:Date.now()}]);
-    await docSet('cocineros', c.id, {...d, insumosEntregados:sueltas, entregasHorno:entregas});
-    if(hz.descontar && insumos.length) await hzAjustarInventario(insumos, -1);
-    hz.dar = {}; hz.nota = ''; hz.soloDar = false; hz.lineas = [{sabor:'', pzs:''}]; hz.tab = 'historial'; hzSave();
-    toast('Entrega guardada'+(hz.descontar?' y descontada del inventario':'')+'.', {tipo:'ok'});
+    const d = await hzDocFresco(); if(!d) return;
+    const movs = (d.insumosEntregados||[]).concat(insumos.map(x=>({id:uid(), fecha, insumoId:x.insumoId, cantidad:x.cantidad, entregaId:eid})));
+    const entregas = (d.entregasHorno||[]).concat([{id:eid, fecha, insumos, nota:hz.nota||'', descontado:!!hz.descontar, creado:Date.now()}]);
+    await docSet('cocineros', hz.sel, {...d, insumosEntregados:movs, entregasHorno:entregas});
+    if(hz.descontar) await hzAjustarInventario(insumos, -1);
+    hz.dar = {}; hz.nota = ''; hz.soloDar = false; hzSave();
+    toast('Entrega guardada: ya se sumó a lo que tiene.', {tipo:'ok'});
     hzRecargar();
   }catch(e){}
 };
 
-// --- HISTORIAL: entregas guardadas + lo que tiene / sobrantes / usado ---
+// --- 2. REGISTRAR HORNEADA: charolas que hizo, se restan de lo que tiene ---
+function hzHornearHTML(c){
+  return `<div class="card p-3 mb-3">
+      <label class="text-xs">Fecha<input type="date" id="hz_fechaH" value="${hz.fecha}" onchange="hz.fecha=this.value"></label>
+      <div class="mt-3">${hzLineasBlock('¿Cuántas charolas hizo?')}</div>
+      ${hzEmpaqueBlock(false)}
+    </div>
+    <div id="hzRes"></div>
+    <button class="btn-primary w-full mt-3 py-2" onclick="hzGuardarHorneada()">Guardar horneada y descontar</button>`;
+}
+window.hzGuardarHorneada = async()=>{
+  const lineas = hz.lineasH.filter(l=>l.sabor && num(l.ch)>0).map(l=>({sabor:l.sabor, charolas:num(l.ch), pzs:num(l.ch)*PZS_CHAROLA}));
+  if(!lineas.length){ alert('Escribe sabor y charolas.'); return; }
+  const {nec, ch, pzs} = hzConsumo(hz.lineasH, 0);
+  const fecha = (document.getElementById('hz_fechaH')||{}).value || ymd(new Date());
+  try{
+    const d = await hzDocFresco(); if(!d) return;
+    const horneadas = (d.horneadas||[]).concat([{id:uid(), fecha, sabores:lineas, charolas:ch, pzs, consumo:nec, creado:Date.now()}]);
+    await docSet('cocineros', hz.sel, {...d, horneadas});
+    hz.lineasH = [{sabor:'', ch:''}]; hzSave();
+    toast('Horneada guardada: se le descontaron '+hzN(ch)+' charolas de material.', {tipo:'ok'});
+    hzRecargar();
+  }catch(e){}
+};
+
+// --- 3. SIMULAR: cuánto darle para X charolas ---
+function hzSimularHTML(c){
+  return `<div class="card p-3 mb-3">
+      ${hzLineasBlock('¿Cuántas charolas quieres que haga?')}
+      ${hzEmpaqueBlock(true)}
+      <p class="text-xs mt-2" style="color:var(--text-soft)">Solo es simulación: no guarda ni descuenta nada.</p>
+    </div>
+    <div id="hzRes"></div>`;
+}
+
+// --- HISTORIAL: lo que tiene, entregas y horneadas ---
 function hzHistorialHTML(c){
-  const iMap = HZ.iMap; const hoy = ymd(new Date());
-  const ents = (c.entregasHorno||[]).slice().sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||'') || num(b.creado)-num(a.creado));
-  const fechaTxt = f=>{ try{ return new Date(f+'T00:00:00').toLocaleDateString('es-MX',{weekday:'short', day:'numeric', month:'short'}); }catch(e){ return f; } };
-  const tarjeta = (e,ix)=>{ const pz = (e.hornear||[]).reduce((a,h)=>a+num(h.pzs),0);
-    return `<details class="card p-3" ${ix===0?'open':''}><summary class="font-semibold text-sm cursor-pointer">${esc(fechaTxt(e.fecha))} · ${pz} pzs · ${(e.insumos||[]).length} insumos${e.descontado?' · descontado':''}</summary>
-      ${(e.hornear||[]).length?`<p class="text-sm mt-2">${e.hornear.map(h=>esc(h.sabor)+' ×'+num(h.pzs)).join(' · ')}</p>`:''}
-      ${(e.insumos||[]).length?`<div class="scrollx mt-2"><table><thead><tr><th>Insumo</th><th>Le di</th></tr></thead><tbody>${e.insumos.map(x=>{ const i=iMap[x.insumoId]||{nombre:'(borrado)',unidad:''}; return `<tr><td>${esc(i.nombre)}</td><td>${hzFmt(x.cantidad, i.unidad)}</td></tr>`; }).join('')}</tbody></table></div>`:''}
-      ${e.nota?`<p class="text-xs mt-2">📝 ${esc(e.nota)}</p>`:''}
-      <div class="flex gap-2 mt-2 flex-wrap"><button class="btn-soft px-3 py-1.5 text-xs" onclick="hzRepetir('${e.id}')">Repetir esta entrega</button><button class="text-xs" style="color:var(--danger)" onclick="hzBorrarEntrega('${e.id}')">Borrar</button></div>
-    </details>`; };
-  const ent = {}; (c.insumosEntregados||[]).forEach(e=>{ ent[e.insumoId]=(ent[e.insumoId]||0)+num(e.cantidad); });
-  const sob = c.sobrantes||{};
-  const keys = [...new Set([...Object.keys(ent), ...Object.keys(sob)])].sort((a,b)=>porNom(iMap[a]||{},iMap[b]||{}));
-  const opts = `<option value="">Insumo…</option>`+HZ.insumos.map(i=>`<option value="${i.id}">${esc(i.nombre)} (${esc(i.unidad||'')})</option>`).join('');
-  return `<p class="hz-h">Entregas</p>
-    <div class="space-y-3 mb-4">${ents.map(tarjeta).join('') || `<div class="card p-3 text-sm" style="color:var(--text-soft)">Aún no registras entregas. Usa Planear o Registrar entrega.</div>`}</div>
-    <div class="card p-3">
-      <p class="font-semibold text-sm">Total entregado · sobrantes · usado</p>
-      <p class="text-xs mb-2" style="color:var(--text-soft)">Suma de todo lo que le has dado. Escribe lo que le sobró para saber cuánto usó.</p>
-      <div class="scrollx"><table><thead><tr><th>Insumo</th><th>Entregado</th><th>Sobrante</th><th>Usado</th></tr></thead>
-      <tbody>${keys.map(k=>{ const i=iMap[k]||{nombre:'(borrado)',unidad:''}; const e=ent[k]||0, so=num(sob[k]);
-        return `<tr><td>${esc(i.nombre)}</td><td>${hzFmt(e, i.unidad)}</td><td><input type="number" inputmode="decimal" value="${so}" style="width:90px" onchange="setSobrante('${c.id}','${k}',this.value)"> ${esc(i.unidad||'')}</td><td>${hzFmt(e-so, i.unidad)}</td></tr>`; }).join('') || '<tr><td colspan="4" class="text-xs" style="color:var(--text-soft)">Aún no le has entregado insumos.</td></tr>'}</tbody></table></div>
-      <p class="text-xs mt-3 font-medium" style="color:var(--text-soft)">Dar un insumo suelto</p>
-      <div class="flex gap-2 mt-1 text-sm flex-wrap items-center">
-        <input type="date" id="ci_fecha_${c.id}" value="${hoy}">
-        <select id="ci_ins_${c.id}">${opts}</select>
-        <input type="number" inputmode="decimal" id="ci_cant_${c.id}" placeholder="Cantidad" style="width:100px">
-        <button class="btn-soft px-2 py-1 text-xs" onclick="addInsumoCocinero('${c.id}')">Entregar insumo</button>
-      </div>
-      <p class="text-xs mt-3 font-medium" style="color:var(--text-soft)">Movimientos (últimos 30)</p>
-      <div class="scrollx"><table><thead><tr><th>Fecha</th><th>Insumo</th><th>Cantidad</th><th></th></tr></thead>
-      <tbody>${(c.insumosEntregados||[]).slice().reverse().slice(0,30).map(e=>{ const i=iMap[e.insumoId]||{nombre:'(borrado)',unidad:''}; return `<tr><td>${esc(e.fecha)}</td><td>${esc(i.nombre)}</td><td>${hzFmt(e.cantidad, i.unidad)}</td><td><button class="text-xs" style="color:var(--danger)" onclick="delEntregaCocinero('${c.id}','${e.id}')">✕</button></td></tr>`; }).join('')}</tbody></table></div>
-    </div>`;
+  const iMap = HZ.iMap; const saldo = hzSaldo(c);
+  const tiene = Object.entries(saldo).map(([k,v])=>iMap[k]?{i:iMap[k],v}:null).filter(Boolean).sort((a,b)=>(hzEsEmpaque(a.i)-hzEsEmpaque(b.i)) || porNom(a.i,b.i));
+  const movs = [
+    ...(c.entregasHorno||[]).map(e=>({...e, tipo:'entrega'})),
+    ...(c.horneadas||[]).map(h=>({...h, tipo:'horneada'})),
+    ...(c.insumosEntregados||[]).filter(e=>!e.entregaId).map(e=>({id:e.id, fecha:e.fecha, insumos:[{insumoId:e.insumoId, cantidad:e.cantidad}], tipo:'suelta'}))
+  ].sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||'') || num(b.creado)-num(a.creado));
+  const tarjeta = m=>{
+    if(m.tipo==='horneada') return `<details class="card p-3"><summary class="text-sm cursor-pointer">🔥 <b>${esc(hzFechaTxt(m.fecha))}</b> · horneó ${hzN(m.charolas)} charolas (${hzN(m.pzs)} pzs)</summary>
+      <p class="text-sm mt-2">${(m.sabores||[]).map(s=>esc(s.sabor)+' ×'+hzN(s.charolas)+' ch').join(' · ')}</p>
+      <p class="text-xs mt-1" style="color:var(--text-soft)">Gastó: ${Object.entries(m.consumo||{}).map(([k,v])=>iMap[k]?esc(iMap[k].nombre)+' '+hzN(v)+' '+esc(iMap[k].unidad||''):'').filter(Boolean).join(' · ')}</p>
+      <button class="text-xs mt-2" style="color:var(--danger)" onclick="hzBorrarMov('horneada','${m.id}')">Borrar (le regresa el material)</button></details>`;
+    return `<details class="card p-3"><summary class="text-sm cursor-pointer">📦 <b>${esc(hzFechaTxt(m.fecha))}</b> · le di ${(m.insumos||[]).length} insumo${(m.insumos||[]).length===1?'':'s'}${m.descontado?' · salió de inventario':''}</summary>
+      <p class="text-xs mt-2">${(m.insumos||[]).map(x=>{ const i=iMap[x.insumoId]||{nombre:'(borrado)',unidad:''}; return esc(i.nombre)+' '+hzN(x.cantidad)+' '+esc(i.unidad||''); }).join(' · ')}</p>
+      ${m.nota?`<p class="text-xs mt-1">📝 ${esc(m.nota)}</p>`:''}
+      <div class="flex gap-3 mt-2">${m.tipo==='entrega'?`<button class="btn-soft px-3 py-1.5 text-xs" onclick="hzRepetir('${m.id}')">Volver a darle lo mismo</button>`:''}<button class="text-xs" style="color:var(--danger)" onclick="hzBorrarMov('${m.tipo}','${m.id}')">Borrar</button></div></details>`;
+  };
+  return `<div class="card p-3 mb-3">
+      <p class="font-semibold text-sm">Lo que tiene ${esc(c.nombre)} ahorita</p>
+      <p class="text-xs mb-2" style="color:var(--text-soft)">Todo lo que le has dado menos lo que gastó en sus horneadas.</p>
+      <div class="scrollx"><table><thead><tr><th>Insumo</th><th>Tiene</th></tr></thead><tbody>${tiene.map(t=>`<tr class="${t.v<0?'hz-falta':''}"><td>${esc(t.i.nombre)}</td><td><b>${hzFmt(t.v,t.i.unidad)}</b></td></tr>`).join('') || '<tr><td colspan="2" class="text-xs" style="color:var(--text-soft)">No tiene material registrado.</td></tr>'}</tbody></table></div>
+    </div>
+    <p class="hz-h">Movimientos</p>
+    <div class="space-y-2">${movs.map(tarjeta).join('') || `<div class="card p-3 text-sm" style="color:var(--text-soft)">Aún no hay entregas ni horneadas.</div>`}</div>`;
 }
 window.hzRepetir = id=>{
-  const c = HZ.cocineros.find(x=>x.id===hz.sel); const e = (c&&c.entregasHorno||[]).find(x=>x.id===id); if(!e) return;
-  hz.lineas = (e.hornear||[]).map(h=>({sabor:h.sabor, pzs:num(h.pzs)})); if(!hz.lineas.length) hz.lineas=[{sabor:'', pzs:''}];
-  hz.dar = Object.fromEntries((e.insumos||[]).map(x=>[x.insumoId, num(x.cantidad)])); hz.soloDar = true; hz.tab = 'entregar'; hzSave(); hzPintar();
+  const e = (hzCoc().entregasHorno||[]).find(x=>x.id===id); if(!e) return;
+  hz.dar = Object.fromEntries((e.insumos||[]).map(x=>[x.insumoId, num(x.cantidad)])); hz.soloDar = true; hz.tab = 'entregar'; hzSave(); hzPintar(); window.scrollTo({top:0});
 };
-window.hzBorrarEntrega = async id=>{
-  const c = (await colGet('cocineros')).find(x=>x.id===hz.sel); if(!c) return;
-  const e = (c.entregasHorno||[]).find(x=>x.id===id); if(!e) return;
-  if(!confirm('¿Borrar esta entrega?'+(e.descontado?' El material se regresará al inventario.':''))) return;
-  const d = {...c}; delete d.id;
+window.hzBorrarMov = async(tipo, id)=>{
+  const d = await hzDocFresco(); if(!d) return;
   try{
-    await docSet('cocineros', c.id, {...d, entregasHorno:(d.entregasHorno||[]).filter(x=>x.id!==id), insumosEntregados:(d.insumosEntregados||[]).filter(x=>x.entregaId!==id)});
-    if(e.descontado) await hzAjustarInventario(e.insumos||[], 1);
-    toast('Entrega borrada.', {tipo:'info'}); hzRecargar();
+    if(tipo==='horneada'){
+      if(!confirm('¿Borrar esta horneada? El material se le regresa.')) return;
+      await docSet('cocineros', hz.sel, {...d, horneadas:(d.horneadas||[]).filter(x=>x.id!==id)});
+    } else if(tipo==='suelta'){
+      if(!confirm('¿Borrar esta entrega?')) return;
+      await docSet('cocineros', hz.sel, {...d, insumosEntregados:(d.insumosEntregados||[]).filter(x=>x.id!==id)});
+    } else {
+      const e = (d.entregasHorno||[]).find(x=>x.id===id); if(!e) return;
+      if(!confirm('¿Borrar esta entrega? Se le resta lo que tiene'+(e.descontado?' y regresa a tu inventario':'')+'.')) return;
+      await docSet('cocineros', hz.sel, {...d, entregasHorno:(d.entregasHorno||[]).filter(x=>x.id!==id), insumosEntregados:(d.insumosEntregados||[]).filter(x=>x.entregaId!==id)});
+      if(e.descontado) await hzAjustarInventario(e.insumos||[], 1);
+    }
+    toast('Borrado.', {tipo:'info'}); hzRecargar();
   }catch(err){}
 };
 
@@ -2885,7 +2936,7 @@ RENDERERS.equipo = async function(){
     hzPintar();
   }
   hzRecargar = renderCocineros;
-  window.addCocinero = async()=>{ const n=document.getElementById('c_nombre').value.trim(); if(!n){alert('Escribe un nombre.');return;} const id=uid(); try{ await docSet('cocineros', id, {nombre:n, pagos:[], insumosEntregados:[], sobrantes:{}, entregasHorno:[]}); hz.sel=id; hzSave(); renderCocineros(); }catch(e){} };
+  window.addCocinero = async()=>{ const n=document.getElementById('c_nombre').value.trim(); if(!n){alert('Escribe un nombre.');return;} const id=uid(); try{ await docSet('cocineros', id, {nombre:n, pagos:[], insumosEntregados:[], sobrantes:{}, entregasHorno:[], horneadas:[]}); hz.sel=id; hzSave(); renderCocineros(); }catch(e){} };
   window.addPagoCocinero = async(id)=>{
     const cocineros = await colGet('cocineros'); const c = cocineros.find(x=>x.id===id);
     const pagos = c.pagos||[]; pagos.push({fecha:document.getElementById('cp_fecha_'+id).value, monto:num(document.getElementById('cp_monto_'+id).value), nota:document.getElementById('cp_nota_'+id).value});
