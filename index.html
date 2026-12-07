@@ -1251,7 +1251,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '6dic-a';
+const APP_VERSION = '7dic-a';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -2915,6 +2915,14 @@ function cierreDatos(ventas, producciones){
     if(v.pagado){ x.cobrado += m; if(/efect/i.test(v.metodoPago||'')) x.efecVentas += m; else x.transfVentas += m; }
     else x.porCobrar += m;
   });
+  // Bruto esperado nunca puede ser menor a lo que ya vendiste esa semana (cobrado + por cobrar).
+  // Si falta la producción de la semana (o está incompleta), se completa con tus ventas registradas.
+  Object.values(W).forEach(x=>{
+    x.brutoProd = x.bruto;
+    const vendido = x.cobrado + x.porCobrar;
+    x.brutoVentas = Math.max(0, vendido - x.bruto);
+    x.bruto = Math.max(x.bruto, vendido);
+  });
   return W;
 }
 function cierreCuentas(x, efectivo, costoManual){
@@ -2954,7 +2962,7 @@ RENDERERS.cierre = async function(){
       ${!ab.length ? vacio('✅','No hay semanas abiertas','Todas las semanas con ventas ya están cerradas.','Ir a Ventas',"go('ventas')") : `
       <div class="chart-card mb-3"><p class="chart-title">Semanas abiertas: bruto esperado contra lo que deberías tener</p>
         <div style="position:relative;height:220px"><canvas id="chCierre"></canvas></div>
-        <p class="text-xs mt-1" style="color:var(--text-soft)">Toca una barra para abrir esa semana.</p></div>
+        <p class="text-xs mt-1" style="color:var(--text-soft)">Toca una barra para abrir esa semana.${ab.some(x=>x.brutoVentas>0)?' La parte café media es bruto que no estaba en tu producción: ya lo vendiste, así que cuenta como esperado. Registra la producción de esa semana para que salga completo.':''}</p></div>
       <div class="ci-weeks">${ab.slice().reverse().map(x=>`<button class="pc-chip ${x.k===st.sel?'on':''}" onclick="ciSel('${x.k}')">S${x.n}</button>`).join('')}</div>
       ${ab.some(x=>x.k<st.sel) ? `<p class="text-xs mb-2" style="color:var(--text-soft)">¿Ya cerraste en tu hoja las semanas anteriores? <button class="ci-link" onclick="ciCerrarViejas()">Cerrar de golpe todas antes de la S${+st.sel.split('-S')[1]}</button></p>` : ''}
       <div id="ciCard"></div>`}
@@ -2968,11 +2976,12 @@ RENDERERS.cierre = async function(){
     applyChartDefaults();
     const el = document.getElementById('chCierre'); if(!el) return;
     new Chart(el, {type:'bar', data:{labels:ab.map(x=>'S'+x.n), datasets:[
-      {label:'Bruto esperado (si se vende todo)', data:ab.map(x=>Math.round(x.bruto)), backgroundColor:PALETTE[0], borderRadius:5},
-      {label:'Deberías tener (cobrado)', data:ab.map(x=>Math.round(x.cobrado)), backgroundColor:PALETTE[5], borderRadius:5},
+      {label:'Bruto esperado (por producción)', data:ab.map(x=>Math.round(x.brutoProd)), backgroundColor:PALETTE[0], borderRadius:5, stack:'esp'},
+      ...(ab.some(x=>x.brutoVentas>0) ? [{label:'Completado con tus ventas', data:ab.map(x=>Math.round(x.brutoVentas)), backgroundColor:PALETTE[2], borderRadius:5, stack:'esp'}] : []),
+      {label:'Deberías tener (cobrado)', data:ab.map(x=>Math.round(x.cobrado)), backgroundColor:PALETTE[5], borderRadius:5, stack:'cob'},
     ]}, options:{maintainAspectRatio:false, onClick:(e,els)=>{ if(els.length) ciSel(ab[els[0].index].k); },
-      plugins:{legend:{position:'bottom'}, tooltip:{callbacks:{label:c=>c.dataset.label+': '+moneyShort(c.parsed.y)}}},
-      scales:{y:{beginAtZero:true, ticks:{callback:v=>moneyShort(v)}, grid:{color:'rgba(234,217,180,.4)'}}, x:{grid:{display:false}}}}});
+      plugins:{legend:{position:'bottom'}, tooltip:{filter:c=>c.parsed.y>0, callbacks:{label:c=>c.dataset.label+': '+moneyShort(c.parsed.y)}}},
+      scales:{y:{stacked:true, beginAtZero:true, ticks:{callback:v=>moneyShort(v)}, grid:{color:'rgba(234,217,180,.4)'}}, x:{stacked:true, grid:{display:false}}}}});
   }
   function pintarCard(){
     const x = W[st.sel]; const box = document.getElementById('ciCard'); if(!x || !box) return;
@@ -2987,6 +2996,8 @@ RENDERERS.cierre = async function(){
         <div><p class="sub">Ganancia</p><p class="big" style="color:${neg?'var(--danger)':'var(--ok)'}">${money(r.ganancia)}</p></div>
         <div><p class="sub">Total</p><p class="big">${money(r.total)}</p></div>
       </div>
+      <div class="ci-row"><span>Bruto esperado (si se vende todo)</span><b>${money(x.bruto)}</b></div>
+      ${x.brutoVentas>0 ? `<p class="text-xs mb-1" style="color:var(--text-soft)">${x.brutoProd>0?`Tu producción guardada da ${money(x.brutoProd)}, pero ya vendiste ${money(x.cobrado+x.porCobrar)} (cobrado + por cobrar), así que se completó con tus ventas.`:`No hay producción guardada esta semana: se usa lo que ya vendiste (${money(x.cobrado+x.porCobrar)}, cobrado + por cobrar).`} Si horneaste más de eso, regístralo en Producción y sube solo.</p>` : ''}
       <p class="text-xs" style="color:var(--text-soft)">Total = ventas ya cobradas de esta semana (${moneyShort(x.efecVentas)} en efectivo y ${moneyShort(x.transfVentas)} en transferencia, según tus ventas).
         ${x.porCobrar?`<br>Aún te deben <b>${money(x.porCobrar)}</b> de esta semana: no entra en el total hasta que lo marques pagado.`:''}
         <br>Costo = ${x.pzs} pzs producidas${x.costoDe==='hoja'?' (costo que traías en tu hoja)':x.costoDe?` ($${CIERRE_COSTO.escuela} ITH/Unison, $${CIERRE_COSTO.otro} lo demás)`:' (no hay producción guardada esta semana)'}.
