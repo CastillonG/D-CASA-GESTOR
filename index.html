@@ -496,6 +496,11 @@
   }
   /* ---- Producciones: registros agrupados por día (13 dic) ---- */
   .prod-dia{ border-left:3px solid var(--accent, #8b5a2b); padding-left:.6rem; }
+  .prod-sindia{ border-left-style:dashed; }
+  .prod-aviso{ border:1px solid var(--accent); border-radius:.75rem; padding:.6rem .75rem; background:color-mix(in srgb, var(--accent) 10%, transparent); }
+  .prod-aviso ul{ list-style:none; padding:0; }
+  .prod-asignar{ display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; }
+  .prod-asignar input{ font-size:16px; width:auto; }
   .prod-dia-tit{ display:flex; justify-content:space-between; gap:.5rem; font-size:.875rem; font-weight:600; }
   /* ---- Deshacer (historial) y editar registros (13 dic) ---- */
   .tb-undo{ min-height:40px; min-width:44px; padding:0 .7rem; border-radius:10px; border:1px solid rgba(227,179,90,.55); color:var(--gold); background:transparent; font-size:.85rem; font-weight:600; display:flex; align-items:center; justify-content:center; gap:.35rem; position:relative; flex-shrink:0; }
@@ -1296,7 +1301,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '13dic-b';
+const APP_VERSION = '13dic-c';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -3051,6 +3056,10 @@ window.entCompartir = async()=>{
 RENDERERS.producciones = async function(){
   await borradosCargar();
   const producciones = (await colGet('producciones')).sort((a,b)=>(b.semana||'').localeCompare(a.semana||''));
+  window._prodLista = producciones;
+  let grupos = []; try{ grupos = await bitCargar(); }catch(e){}
+  PROD_PROPUESTAS = {};
+  producciones.forEach(p=>{ const r = prodSepararPropuesta(p, grupos); if(r) PROD_PROPUESTAS[p.id] = r; });
   const ids = new Set(producciones.map(p=>p.id));
   const faltan = PRODUCCIONES_INICIALES.filter(x=>!ids.has(x.id) && !PROD_BORRADAS.has(x.id)).length;
   $view.innerHTML = `<h2 class="text-lg font-bold mb-3">Producciones por semana</h2>
@@ -3065,7 +3074,8 @@ RENDERERS.producciones = async function(){
       const dias = prodPorDia(items);
       return `<details class="card p-3" ${ix===0?'open':''}>
         <summary class="font-semibold text-sm cursor-pointer"><span>${titulo} · ${piezas} pzs${dias.length>1?` · ${dias.length} días`:''}${costo?` · costo ${money(costo)}`:''}${meta?` · meta ${money(meta)}`:''}</span></summary>
-        ${dias.length>1 ? dias.map(d=>prodTablaDia(d)).join('') + `<p class="text-sm font-semibold mt-3">Total de la semana · ${piezas} pzs</p>` : prodTabla(porCli)}
+        ${PROD_PROPUESTAS[p.id] ? prodAvisoSeparar(p.id, PROD_PROPUESTAS[p.id]) : ''}
+        ${dias.length>1 ? dias.map(d=>prodTablaDia(d, p.id)).join('') + `<p class="text-sm font-semibold mt-3">Total de la semana · ${piezas} pzs</p>` : prodTabla(porCli)}
         <p class="text-xs mt-1" style="color:var(--text-soft)">Total${dias.length>1?' de la semana':''}: ${Object.entries(tot).map(([k,v])=>`${esc(k)}: ${v}`).join(' · ')}</p>
         <button class="btn-soft px-3 py-1.5 text-xs mt-2" onclick="entVerSemana('${p.id}')">🚚 Ver lista de entregas</button>
         <button class="btn-soft px-3 py-1.5 text-xs mt-2" onclick="abrirEditor('producciones','${p.id}')">✏️ Editar esta producción</button>
@@ -3087,14 +3097,85 @@ function prodTabla(porCli){
   return `<div class="scrollx mt-2"><table><thead><tr><th>Cliente / destino</th><th>Sabores</th><th>Pzs</th></tr></thead>
     <tbody>${Object.entries(porCli).map(([c,m])=>`<tr><td>${esc(c)}</td><td>${Object.entries(m).map(([k,v])=>esc(k)+' ×'+v).join(', ')}</td><td>${Object.values(m).reduce((a,b)=>a+b,0)}</td></tr>`).join('')}</tbody></table></div>`;
 }
-function prodTablaDia(d){
+function prodTablaDia(d, pid){
   const nombre = d.fecha ? fmtDay(d.fecha) : 'Sin día registrado';
-  return `<div class="prod-dia mt-3">
+  return `<div class="prod-dia mt-3${d.fecha?'':' prod-sindia'}">
     <p class="prod-dia-tit"><span>📅 ${esc(nombre.charAt(0).toUpperCase()+nombre.slice(1))}</span><b>${d.piezas} pzs</b></p>
     ${prodTabla(d.porCli)}
     <p class="text-xs mt-1" style="color:var(--text-soft)">Total del día: ${Object.entries(d.tot).map(([k,v])=>`${esc(k)}: ${v}`).join(' · ')}</p>
+    ${!d.fecha && pid ? `<div class="prod-asignar mt-2"><label class="text-xs" style="color:var(--text-soft)">¿Sabes qué día fue? <input type="date" id="asig_${pid}"></label>
+      <button class="btn-soft px-3 py-1.5 text-xs" onclick="prodAsignarDia('${pid}')">Ponerle ese día</button></div>` : ''}
   </div>`;
 }
+
+// ---- Separar lo que ya estaba sin día (v13dic-c) ----
+// Lo guardado antes del 13 dic no tiene día. Si después se le sumó algo, el historial de cambios (↶) sabe cuándo:
+// comparando cada cambio de la producción (antes → después) se ve qué piezas se agregaron y en qué día.
+let PROD_PROPUESTAS = {};
+const fechaLocal = t => { const d = new Date(t); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+function prodSepararPropuesta(p, grupos){
+  const sinDia = (p.items||[]).filter(i=>!i.fecha);
+  if(!sinDia.length) return null;
+  const actual = {}; sinDia.forEach(i=>{ const k=kc(i.cliente,i.sabor); actual[k]=(actual[k]||0)+num(i.cantidad); });
+  const cuenta = items => { const m={}; (items||[]).filter(i=>!i.fecha).forEach(i=>{ const k=kc(i.cliente,i.sabor); m[k]=(m[k]||0)+num(i.cantidad); }); return m; };
+  // por destino+sabor: lista de {fecha, cant} en orden de tiempo
+  const porDia = {};
+  (grupos||[]).filter(g=>!g.deshecho && !g.grande).slice().sort((a,b)=>a.t-b.t).forEach(g=>{
+    (g.cambios||[]).filter(c=>c.col==='producciones' && c.id===p.id && c.conocido!==false).forEach(c=>{
+      const a = cuenta(c.antes && c.antes.items), d = cuenta(c.despues && c.despues.items);
+      if(!c.antes) return;   // se creó en ese cambio: no hay "antes" con qué comparar
+      new Set([...Object.keys(a), ...Object.keys(d)]).forEach(k=>{
+        let delta = (d[k]||0) - (a[k]||0); if(!delta) return;
+        const l = porDia[k] = porDia[k] || [];
+        if(delta>0) l.push({fecha:fechaLocal(g.t), cant:delta});
+        else while(delta<0 && l.length){ const u=l[l.length-1], q=Math.min(u.cant,-delta); u.cant-=q; delta+=q; if(!u.cant) l.pop(); }
+      });
+    });
+  });
+  // repartir lo que hoy está sin día: primero lo más nuevo del historial, el resto se queda como estaba
+  const nuevos = [], resto = [];
+  sinDia.forEach(i=>{
+    const k = kc(i.cliente,i.sabor), l = porDia[k] || [];
+    let queda = num(i.cantidad);
+    for(let j=l.length-1; j>=0 && queda>0; j--){
+      const q = Math.min(l[j].cant, queda); if(q<=0) continue;
+      l[j].cant -= q; queda -= q;
+      nuevos.push({...i, cantidad:q, fecha:l[j].fecha});
+    }
+    if(queda>0) resto.push({...i, cantidad:queda});
+  });
+  if(!nuevos.length) return null;
+  const m = new Map();
+  nuevos.forEach(i=>{ const k=kc(kc(i.cliente,i.sabor),i.fecha); if(m.has(k)) m.get(k).cantidad+=i.cantidad; else m.set(k,{...i}); });
+  return {nuevos:[...m.values()], resto};
+}
+function prodAvisoSeparar(pid, r){
+  const dias = prodPorDia(r.nuevos);
+  return `<div class="prod-aviso mt-2">
+    <p class="text-sm"><b>Encontré en el historial lo que agregaste después</b> a lo que ya estaba sin día:</p>
+    <ul class="text-sm mt-1">${dias.map(d=>{ const n=fmtDay(d.fecha); return `<li>📅 <b>${esc(n.charAt(0).toUpperCase()+n.slice(1))}</b>: ${d.piezas} pzs <span style="color:var(--text-soft)">(${Object.entries(d.porCli).map(([c,m])=>esc(c)+': '+Object.entries(m).map(([k,v])=>esc(k)+' ×'+v).join(', ')).join(' · ')})</span></li>`; }).join('')}</ul>
+    <p class="text-xs mt-1" style="color:var(--text-soft)">${r.resto.length ? 'Lo demás ('+r.resto.reduce((a,i)=>a+num(i.cantidad),0)+' pzs) se queda como "Sin día registrado".' : ''} Si te equivocas, lo regresas con ↶.</p>
+    <button class="btn-primary px-3 py-1.5 text-sm mt-2" onclick="prodSeparar('${pid}')">Separarlo por día</button>
+  </div>`;
+}
+window.prodSeparar = async pid=>{
+  const p = (await colGet('producciones')).find(x=>x.id===pid), r = PROD_PROPUESTAS[pid];
+  if(!p || !r) return;
+  const conDia = (p.items||[]).filter(i=>i.fecha);
+  const {id:_, ...data} = p;
+  bitEtiqueta('Separar por día la semana '+(p.semanaNum||p.semana||''));
+  try{ await docSet('producciones', pid, {...data, items:[...r.resto, ...conDia, ...r.nuevos]}); toast('Listo: lo nuevo quedó separado por día.', {tipo:'ok'}); }catch(e){}
+  RENDERERS.producciones();
+};
+window.prodAsignarDia = async pid=>{
+  const f = (document.getElementById('asig_'+pid)||{}).value;
+  if(!f){ toast('Elige primero el día.', {tipo:'warn'}); return; }
+  const p = (await colGet('producciones')).find(x=>x.id===pid); if(!p) return;
+  const {id:_, ...data} = p;
+  bitEtiqueta('Poner día a lo que no tenía, semana '+(p.semanaNum||p.semana||''));
+  try{ await docSet('producciones', pid, {...data, items:(p.items||[]).map(i=> i.fecha ? i : {...i, fecha:f})}); toast('Listo: se le puso el día.', {tipo:'ok'}); }catch(e){}
+  RENDERERS.producciones();
+};
 window.cargarProduccionesIniciales = async()=>{
   const act = await colGet('producciones'); const ids = new Set(act.map(p=>p.id));
   const nuevos = PRODUCCIONES_INICIALES.filter(x=>!ids.has(x.id) && !PROD_BORRADAS.has(x.id));
