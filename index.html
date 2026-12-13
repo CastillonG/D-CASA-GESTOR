@@ -494,6 +494,9 @@
     /* Botones de texto pequeños más fáciles de tocar */
     button.text-xs{ min-height:34px; padding:.35rem .25rem; }
   }
+  /* ---- Producciones: registros agrupados por día (13 dic) ---- */
+  .prod-dia{ border-left:3px solid var(--accent, #8b5a2b); padding-left:.6rem; }
+  .prod-dia-tit{ display:flex; justify-content:space-between; gap:.5rem; font-size:.875rem; font-weight:600; }
   /* ---- Deshacer (historial) y editar registros (13 dic) ---- */
   .tb-undo{ min-height:40px; min-width:44px; padding:0 .7rem; border-radius:10px; border:1px solid rgba(227,179,90,.55); color:var(--gold); background:transparent; font-size:.85rem; font-weight:600; display:flex; align-items:center; justify-content:center; gap:.35rem; position:relative; flex-shrink:0; }
   .tb-undo svg{ width:20px; height:20px; }
@@ -1293,7 +1296,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '13dic-a';
+const APP_VERSION = '13dic-b';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -2905,6 +2908,7 @@ window.simGuardar = async()=>{
   }));
   if(!items.length){ alert('Agrega cantidades a la tabla primero.'); return; }
   const fecha = document.getElementById('sim_semana').value || simFecha;
+  items.forEach(i=> i.fecha = fecha);   // día del registro: se agrupa por día en Producciones (v13dic-b)
   const lunes = lunesDe(fecha), w = isoSemana(fecha);
   const id = simIdSemana(fecha);
   // Leer lo guardado justo ahora (no lo de cuando se abrió la pantalla)
@@ -2917,10 +2921,13 @@ window.simGuardar = async()=>{
     if(!confirm('La semana '+w.n+' ya tiene '+antes+' pzs guardadas.\nSe sumarán estas '+nuevas+' pzs (total '+(antes+nuevas)+').\n¿Continuar?')) return;
     // Acumular: mismo destino + mismo sabor se suman; lo demás se agrega
     const m = new Map();
-    (previa.items||[]).forEach(i=>{ const k=kc(i.cliente,i.sabor); m.set(k, {...i, cantidad:num(i.cantidad)}); });
-    items.forEach(i=>{ const k=kc(i.cliente,i.sabor); if(m.has(k)){ const x=m.get(k); x.cantidad += i.cantidad; if(!x.tipo) x.tipo=i.tipo; } else m.set(k, {...i}); });
+    (previa.items||[]).forEach(i=>{ const k=kc(kc(i.cliente,i.sabor),i.fecha||''); const x=m.get(k); if(x) x.cantidad += num(i.cantidad); else m.set(k, {...i, cantidad:num(i.cantidad)}); });
+    items.forEach(i=>{ const k=kc(kc(i.cliente,i.sabor),i.fecha||''); if(m.has(k)){ const x=m.get(k); x.cantidad += i.cantidad; if(!x.tipo) x.tipo=i.tipo; } else m.set(k, {...i}); });
     finales = [...m.values()];
-  } else if(reemplazar && !confirm('Vas a reemplazar la semana '+w.n+' con lo que ves en la tabla ('+nuevas+' pzs). El inventario se ajusta con la diferencia. ¿Continuar?')) return;
+  } else if(reemplazar){
+    if(!confirm('Vas a reemplazar la semana '+w.n+' con lo que ves en la tabla ('+nuevas+' pzs). El inventario se ajusta con la diferencia. ¿Continuar?')) return;
+    finales = prodReemplazarConDias(previa.items||[], items, fecha);
+  }
   const sm = Object.fromEntries(simSabores.map(s=>[s.nombre,s]));
   const totales = {}, totalesTipo = {}; let piezas = 0;
   finales.forEach(i=>{ const c=num(i.cantidad); totales[i.sabor]=(totales[i.sabor]||0)+c; const k=catDe(sm[i.sabor], i.sabor); totalesTipo[k]=(totalesTipo[k]||0)+c; piezas+=c; });
@@ -2945,6 +2952,23 @@ window.simGuardar = async()=>{
     window.go('producciones');
   }catch(e){}
 };
+
+// Al reemplazar una semana cargada en la tabla (que junta todos los días): cada destino+sabor que quedó
+// igual conserva sus registros por día; el que cambió queda en un solo día (el suyo si tenía uno, si no la fecha de la tabla)
+function prodReemplazarConDias(viejos, nuevos, fecha){
+  const g = new Map();
+  viejos.forEach(i=>{ const k=kc(i.cliente,i.sabor); (g.get(k)||g.set(k,[]).get(k)).push(i); });
+  const out = [];
+  nuevos.forEach(i=>{
+    const prev = g.get(kc(i.cliente,i.sabor)) || [];
+    const antes = prev.reduce((a,x)=>a+num(x.cantidad),0);
+    if(prev.length && antes===i.cantidad){ prev.forEach(x=> out.push({...x, cantidad:num(x.cantidad), tipo:i.tipo||x.tipo||''})); return; }
+    const dias = [...new Set(prev.map(x=>x.fecha||''))];
+    const f = dias.length===1 ? dias[0] : fecha;
+    out.push(f ? {...i, fecha:f} : (({fecha:_, ...r})=>r)(i));
+  });
+  return out;
+}
 
 // ---- ENTREGAS: lo que hay que entregar en la semana, por producto o por destino ----
 let entSemanaId = '', entModo = 'producto', entData = [];
@@ -3038,16 +3062,39 @@ RENDERERS.producciones = async function(){
       const costo = (p.filas||[]).reduce((a,f)=>a+num(f.costo),0), meta = (p.filas||[]).reduce((a,f)=>a+num(f.meta),0);
       const porCli = {}; items.forEach(it=>{ const k=it.cliente||'—'; (porCli[k]=porCli[k]||{})[it.sabor]=((porCli[k]||{})[it.sabor]||0)+num(it.cantidad); });
       const titulo = p.semanaNum? `Semana ${p.semanaNum} <span class="text-xs" style="color:var(--text-soft)">(${esc(p.semana||'')})</span>` : `Semana ${esc(p.semana||'')}`;
+      const dias = prodPorDia(items);
       return `<details class="card p-3" ${ix===0?'open':''}>
-        <summary class="font-semibold text-sm cursor-pointer"><span>${titulo} · ${piezas} pzs${costo?` · costo ${money(costo)}`:''}${meta?` · meta ${money(meta)}`:''}</span></summary>
-        <div class="scrollx mt-2"><table><thead><tr><th>Cliente / destino</th><th>Sabores</th><th>Pzs</th></tr></thead>
-        <tbody>${Object.entries(porCli).map(([c,m])=>`<tr><td>${esc(c)}</td><td>${Object.entries(m).map(([k,v])=>esc(k)+' ×'+v).join(', ')}</td><td>${Object.values(m).reduce((a,b)=>a+b,0)}</td></tr>`).join('')}</tbody></table></div>
-        <p class="text-xs mt-1" style="color:var(--text-soft)">Total: ${Object.entries(tot).map(([k,v])=>`${esc(k)}: ${v}`).join(' · ')}</p>
+        <summary class="font-semibold text-sm cursor-pointer"><span>${titulo} · ${piezas} pzs${dias.length>1?` · ${dias.length} días`:''}${costo?` · costo ${money(costo)}`:''}${meta?` · meta ${money(meta)}`:''}</span></summary>
+        ${dias.length>1 ? dias.map(d=>prodTablaDia(d)).join('') + `<p class="text-sm font-semibold mt-3">Total de la semana · ${piezas} pzs</p>` : prodTabla(porCli)}
+        <p class="text-xs mt-1" style="color:var(--text-soft)">Total${dias.length>1?' de la semana':''}: ${Object.entries(tot).map(([k,v])=>`${esc(k)}: ${v}`).join(' · ')}</p>
         <button class="btn-soft px-3 py-1.5 text-xs mt-2" onclick="entVerSemana('${p.id}')">🚚 Ver lista de entregas</button>
         <button class="btn-soft px-3 py-1.5 text-xs mt-2" onclick="abrirEditor('producciones','${p.id}')">✏️ Editar esta producción</button>
       </details>`;
     }).join('') || vacio('📦','Aún no hay producciones','Planea cuántas piezas hornear en Simulación y guárdala; aquí verás el historial semanal.','Planear producción',"go('simulacion')")}</div>`;
 };
+// Registros de una producción agrupados por el día en que se guardaron (v13dic-b).
+// Lo guardado antes de este cambio no tiene día: va junto como "Sin día registrado".
+function prodPorDia(items){
+  const g = {};
+  items.forEach(it=>{ const f = it.fecha||''; (g[f]=g[f]||[]).push(it); });
+  return Object.entries(g).sort((a,b)=> (a[0]||'0').localeCompare(b[0]||'0')).map(([fecha, its])=>{
+    const porCli = {}, tot = {};
+    its.forEach(it=>{ const c=num(it.cantidad), k=it.cliente||'—'; (porCli[k]=porCli[k]||{})[it.sabor]=(porCli[k][it.sabor]||0)+c; tot[it.sabor]=(tot[it.sabor]||0)+c; });
+    return {fecha, porCli, tot, piezas: its.reduce((a,it)=>a+num(it.cantidad),0)};
+  });
+}
+function prodTabla(porCli){
+  return `<div class="scrollx mt-2"><table><thead><tr><th>Cliente / destino</th><th>Sabores</th><th>Pzs</th></tr></thead>
+    <tbody>${Object.entries(porCli).map(([c,m])=>`<tr><td>${esc(c)}</td><td>${Object.entries(m).map(([k,v])=>esc(k)+' ×'+v).join(', ')}</td><td>${Object.values(m).reduce((a,b)=>a+b,0)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function prodTablaDia(d){
+  const nombre = d.fecha ? fmtDay(d.fecha) : 'Sin día registrado';
+  return `<div class="prod-dia mt-3">
+    <p class="prod-dia-tit"><span>📅 ${esc(nombre.charAt(0).toUpperCase()+nombre.slice(1))}</span><b>${d.piezas} pzs</b></p>
+    ${prodTabla(d.porCli)}
+    <p class="text-xs mt-1" style="color:var(--text-soft)">Total del día: ${Object.entries(d.tot).map(([k,v])=>`${esc(k)}: ${v}`).join(' · ')}</p>
+  </div>`;
+}
 window.cargarProduccionesIniciales = async()=>{
   const act = await colGet('producciones'); const ids = new Set(act.map(p=>p.id));
   const nuevos = PRODUCCIONES_INICIALES.filter(x=>!ids.has(x.id) && !PROD_BORRADAS.has(x.id));
