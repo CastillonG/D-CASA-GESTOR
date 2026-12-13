@@ -2675,7 +2675,7 @@ RENDERERS.simulacion = async function(){
   const producciones = (await colGet('producciones')).sort((a,b)=>(b.semana||'').localeCompare(a.semana||''));
   window._simProd = producciones;
   if(!simCols.length && !simRows.length){ simCargarBorrador(); if(!simCols.length && !simRows.length) simDefaults(); }
-  if(!simFecha) simFecha = new Date().toISOString().slice(0,10);
+  if(!simFecha) simFecha = fechaLocal(Date.now());   // fecha de hoy en tu zona (antes tomaba la de UTC: después de las 5 pm salía mañana)
   $view.innerHTML = `<h2 class="text-lg font-bold mb-3">Simulación de producción</h2>
     <div class="flex gap-2 mb-3 flex-wrap items-center text-sm">
       <label class="text-xs" style="color:var(--text-soft)">Fecha <input id="sim_semana" type="date" value="${simFecha}" style="width:auto" onchange="simFecha=this.value;if(simCargadaId && simIdSemana(simFecha)!==simCargadaId) simCargadaId='';simGuardarBorrador();simPintarEtiqueta();simRender()"></label>
@@ -2685,6 +2685,7 @@ RENDERERS.simulacion = async function(){
     <div class="flex gap-2 mb-3 flex-wrap items-center text-sm sim-acciones">
       <select id="sim_cargar" style="width:auto" onchange="simCargarSemana(this.value)"><option value="">Cargar una semana guardada…</option>${producciones.map(p=>`<option value="${p.id}">Semana ${p.semanaNum||''} (${esc(p.semana||'')})</option>`).join('')}</select>
       <button class="btn-soft px-2 py-1 text-xs" onclick="simLimpiar()">Vaciar cantidades</button>
+      <button class="btn-soft px-2 py-1 text-xs" onclick="simPredeterminado()">↺ Volver a predeterminado</button>
       <button class="btn-primary px-3 py-1.5" onclick="simGuardar()">Guardar producción</button>
     </div>
     <datalist id="dl_simcli">${simClientes.map(c=>`<option value="${esc(c.nombre)}">`).join('')}</datalist>
@@ -2701,6 +2702,14 @@ window.simPintarEtiqueta = ()=>{
   if(simCargadaId && simCargadaId===id) m.innerHTML = '✏️ Estás editando la semana '+w.n+' guardada: al guardar, <b>se reemplaza</b> con lo que ves en la tabla.';
   else if(previa) m.innerHTML = '➕ La semana '+w.n+' ya tiene <b>'+pz+' pzs</b> guardadas: al guardar, lo de esta tabla <b>se suma</b> a eso.';
   else m.innerHTML = '';
+};
+// Deja la simulación como nueva: sabores y destinos de siempre, sin cantidades, fecha de hoy y sin semana cargada (v13dic-c)
+window.simPredeterminado = ()=>{
+  const hay = Object.values(simVals).some(v=>num(v)>0);
+  if(hay && !confirm('Se borran las cantidades de la tabla y vuelve a los sabores y destinos de siempre, con la fecha de hoy. Lo que ya guardaste no se toca. ¿Continuar?')) return;
+  simDefaults(); simFecha = fechaLocal(Date.now());
+  simGuardarBorrador(); RENDERERS.simulacion();
+  toast('La simulación quedó como nueva.', {tipo:'ok'});
 };
 window.simLimpiar = ()=>{ simVals={}; simCargadaId=''; simGuardarBorrador(); simPintarEtiqueta(); simRender(); };
 window.simCargarSemana = (id)=>{
@@ -2952,7 +2961,7 @@ window.simGuardar = async()=>{
       const d={...ins}; delete d.id;
       await docSet('insumos', insId, {...d, existencia: num(ins.existencia)-cant});
     }
-    simDefaults(); simGuardarBorrador();
+    simDefaults(); simFecha = fechaLocal(Date.now()); simGuardarBorrador();   // después de guardar, la tabla regresa a predeterminado con la fecha de hoy
     toast(previa && !reemplazar ? 'Se sumaron '+nuevas+' pzs a la semana '+w.n+' (ahora '+piezas+' pzs).' : 'Producción de la semana '+w.n+' guardada ('+piezas+' pzs).', {tipo:'ok'});
     window.go('producciones');
   }catch(e){}
