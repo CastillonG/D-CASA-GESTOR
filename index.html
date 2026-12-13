@@ -408,6 +408,23 @@
   .pc-acts .btn-primary{ background:var(--text-main); color:var(--card-bg); }
   .pc-acts{ display:flex; gap:.5rem; flex-wrap:wrap; padding:.6rem .8rem; background:color-mix(in srgb, var(--accent) 6%, transparent); }
 
+  /* ---- Clientes: editar y unir (v13dic-d) ---- */
+  .cl-ck{ display:flex; align-items:center; gap:.6rem; cursor:pointer; }
+  .cl-ck input{ width:22px; height:22px; flex:none; accent-color:var(--accent); }
+  tr.cl-on td{ background:color-mix(in srgb, var(--accent) 10%, transparent); }
+  .cl-acts{ display:flex; gap:.6rem; flex-wrap:wrap; align-items:center; }
+  .cl-lnk{ min-height:36px; padding:0 .3rem; }
+  .cl-edit{ display:grid; gap:.6rem; padding:.4rem 0; }
+  .cl-edit label{ font-size:.8rem; color:var(--text-soft); }
+  .cl-edit input, .cl-edit select{ display:block; width:100%; margin-top:.2rem; font-size:16px; }
+  .cl-rep{ border:1px solid var(--accent); color:var(--accent); border-radius:999px; padding:.3rem .7rem; margin:.2rem .2rem .2rem 0; font-size:.85rem; background:transparent; }
+  .cl-bar{ position:sticky; bottom:calc(var(--nav-h, 0px) + 12px + env(safe-area-inset-bottom)); z-index:20; margin-top:.8rem; display:flex; justify-content:space-between; align-items:center; gap:.6rem; flex-wrap:wrap;
+    background:var(--card-bg); border:1px solid var(--accent); border-radius:.7rem; padding:.7rem .85rem; box-shadow:0 6px 18px rgba(0,0,0,.12); font-size:.9rem; }
+  .cl-opc{ display:grid; gap:.4rem; margin-top:.5rem; }
+  .cl-opc label{ display:flex; align-items:center; gap:.5rem; border:1px solid var(--border-c); border-radius:.5rem; padding:.6rem .7rem; font-size:.95rem; }
+  .cl-opc label small{ color:var(--text-soft); margin-left:auto; }
+  .cl-opc input{ width:20px; height:20px; accent-color:var(--accent); }
+  #clu_txt{ font-size:16px; margin-top:.25rem; }
   /* ---- Celular: tablas como tarjetas, formularios a lo ancho, simulación por destino ---- */
   @media(max-width:640px){
     table.tcards, table.tcards tbody{ display:block; width:100%; }
@@ -1096,7 +1113,7 @@ function etiquetarTablas(root){
     t.querySelectorAll('tbody > tr').forEach(tr=>{
       const cells = [...tr.children];
       if(cells.length!==hs.length){ tr.classList.add('tc-full'); return; }
-      let titulo = false;
+      let titulo = cells.some(td=>td.classList.contains('tc-title'));
       cells.forEach((td,i)=>{ td.setAttribute('data-l', hs[i]||'');
         if(!titulo && hs[i] && !/fecha/i.test(hs[i]) && !td.querySelector('input,select,button')){ td.classList.add('tc-title'); titulo = true; } });
     });
@@ -1301,7 +1318,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '13dic-c';
+const APP_VERSION = '13dic-d';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -1413,7 +1430,7 @@ const COL_PLURAL = {ventas:'Ventas', producciones:'Producciones', insumos:'Insum
   vendedores:'Vendedores', marketing:'Campañas', eventos:'Eventos y agenda', config:'Ajustes internos'};
 const COL_FEM = new Set(['ventas','producciones','sabores','cocineros','marketing']);
 const bitGen = (col, raiz) => raiz + (COL_FEM.has(col) ? 'a' : 'o');
-const CONFIG_NOMBRE = {cierresSemana:'Cierres de semana', registrosBorrados:'Registros borrados'};
+const CONFIG_NOMBRE = {cierresSemana:'Cierres de semana', registrosBorrados:'Registros borrados', simPredeterminado:'Sabores y destinos predeterminados', clientesAlias:'Clientes unidos y renombrados'};
 function bitTextoDe(el){
   if(!el) return '';
   let t = el.getAttribute && (el.getAttribute('aria-label') || el.getAttribute('title')) || '';
@@ -2658,11 +2675,22 @@ function evalCelda(txt){
 }
 
 
+// Lista predeterminada de sabores y destinos que guarda Angel (config/simPredeterminado, v13dic-d). Si no hay, se usa la de siempre.
+let simPred = null;
 function simDefaults(){
   const mapa = Object.fromEntries(simSabores.map(s=>[nkey(s.nombre), s.nombre]));
-  simCols = SIM_ORDER.map(n=>mapa[nkey(n)]||n);
-  simRows = SIM_ROWS_DEF.map(r=>r[0]); simRowTipo = Object.fromEntries(SIM_ROWS_DEF); simVals = {}; simCargadaId = '';
+  const pred = simPred && (simPred.sabores||[]).length ? simPred : null;
+  simCols = (pred ? pred.sabores : SIM_ORDER).map(n=>mapa[nkey(n)]||n);
+  const rows = pred && (pred.destinos||[]).length ? pred.destinos.map(d=>[d.nombre, d.tipo||'']) : SIM_ROWS_DEF;
+  simRows = rows.map(r=>r[0]); simRowTipo = Object.fromEntries(rows); simVals = {}; simCargadaId = '';
 }
+window.simGuardarPred = async()=>{
+  const sabores = simCols.filter(c=>!isPH(c)), destinos = simRows.filter(r=>!isPH(r)).map(r=>({nombre:r, tipo:simRowTipo[r]||''}));
+  if(!sabores.length && !destinos.length){ toast('La tabla no tiene sabores ni destinos.', {tipo:'warn'}); return; }
+  if(!confirm('Guardar como predeterminado: '+sabores.length+' sabores y '+destinos.length+' destinos, en este orden. La simulación arrancará siempre con esta lista. Las cantidades no se guardan aquí. ¿Continuar?')) return;
+  bitEtiqueta('Guardar sabores y destinos predeterminados');
+  try{ await docSet('config', 'simPredeterminado', {sabores, destinos, actualizado:Date.now()}); simPred = {sabores, destinos}; toast('Listo: la simulación arrancará con estos '+sabores.length+' sabores y '+destinos.length+' destinos.', {tipo:'ok'}); }catch(e){}
+};
 function simSiguienteSabor(){
   const libres = simSabores.filter(s=>!simCols.includes(s.nombre));
   libres.sort((a,b)=>{ const ia=SIM_ORDER.indexOf(a.nombre), ib=SIM_ORDER.indexOf(b.nombre); return (ia<0?99:ia)-(ib<0?99:ib) || String(a.nombre).localeCompare(String(b.nombre),'es'); });
@@ -2671,7 +2699,9 @@ function simSiguienteSabor(){
 const fechaCorta = f=>{ const d=new Date(f+'T00:00:00'); return isNaN(d)?'':d.getDate()+'/'+(d.getMonth()+1)+'/'+d.getFullYear(); };
 
 RENDERERS.simulacion = async function(){
-  [simSabores, simClientes] = await Promise.all([colGet('sabores'), colGet('clientes')]);
+  let simCfg;
+  [simSabores, simClientes, simCfg] = await Promise.all([colGet('sabores'), colGet('clientes'), colGet('config')]);
+  simPred = simCfg.find(x=>x.id==='simPredeterminado') || null;
   const producciones = (await colGet('producciones')).sort((a,b)=>(b.semana||'').localeCompare(a.semana||''));
   window._simProd = producciones;
   if(!simCols.length && !simRows.length){ simCargarBorrador(); if(!simCols.length && !simRows.length) simDefaults(); }
@@ -2686,6 +2716,7 @@ RENDERERS.simulacion = async function(){
       <select id="sim_cargar" style="width:auto" onchange="simCargarSemana(this.value)"><option value="">Cargar una semana guardada…</option>${producciones.map(p=>`<option value="${p.id}">Semana ${p.semanaNum||''} (${esc(p.semana||'')})</option>`).join('')}</select>
       <button class="btn-soft px-2 py-1 text-xs" onclick="simLimpiar()">Vaciar cantidades</button>
       <button class="btn-soft px-2 py-1 text-xs" onclick="simPredeterminado()">↺ Volver a predeterminado</button>
+      <button class="btn-soft px-2 py-1 text-xs" onclick="simGuardarPred()" title="La simulación arranca con los sabores y destinos que ves ahora">★ Guardar como predeterminado</button>
       <button class="btn-primary px-3 py-1.5" onclick="simGuardar()">Guardar producción</button>
     </div>
     <datalist id="dl_simcli">${simClientes.map(c=>`<option value="${esc(c.nombre)}">`).join('')}</datalist>
@@ -2706,7 +2737,7 @@ window.simPintarEtiqueta = ()=>{
 // Deja la simulación como nueva: sabores y destinos de siempre, sin cantidades, fecha de hoy y sin semana cargada (v13dic-c)
 window.simPredeterminado = ()=>{
   const hay = Object.values(simVals).some(v=>num(v)>0);
-  if(hay && !confirm('Se borran las cantidades de la tabla y vuelve a los sabores y destinos de siempre, con la fecha de hoy. Lo que ya guardaste no se toca. ¿Continuar?')) return;
+  if(hay && !confirm('Se borran las cantidades de la tabla y vuelve a tus sabores y destinos predeterminados, con la fecha de hoy. Lo que ya guardaste no se toca. ¿Continuar?')) return;
   simDefaults(); simFecha = fechaLocal(Date.now());
   simGuardarBorrador(); RENDERERS.simulacion();
   toast('La simulación quedó como nueva.', {tipo:'ok'});
@@ -3770,22 +3801,179 @@ async function clientesDesdeRegistros(){
     id:'cl_'+k, nombre:o.nombre, contacto:'',
     tipo: o.tipos.has('puntoVenta')?'puntoVenta' : o.tipos.has('vendedor')?'vendedor' : 'cliente', desdeRegistros:true}));
 }
+// Nombres unidos o cambiados (config/clientesAlias, v13dic-d): {mapa:{claveVieja:'Nombre nuevo'}}.
+// Se suman a ALIAS_CLI para que nkey() agrupe igual los registros viejos que aún traigan el nombre anterior (p. ej. los del código).
+const ALIAS_CLI_BASE = {...ALIAS_CLI};
+let CLI_ALIAS = {};
+function aliasAplicar(cfg){
+  const d = (cfg||[]).find(x=>x.id==='clientesAlias');
+  CLI_ALIAS = (d && d.mapa) || {};
+  Object.keys(ALIAS_CLI).forEach(k=>delete ALIAS_CLI[k]); Object.assign(ALIAS_CLI, ALIAS_CLI_BASE);
+  const llave = n => { const k=_acc(n).replace(/[^a-z0-9]/g,''); return ALIAS_CLI_BASE[k]||k; };
+  Object.entries(CLI_ALIAS).forEach(([k,nombre])=>{ const dest = llave(nombre); if(dest && dest!==k) ALIAS_CLI[k] = dest; });
+}
+dbReady.then(()=>colGet('config')).then(aliasAplicar).catch(()=>{});
+
+const CL = {sel:new Set(), edit:null, q:''};
 RENDERERS.clientes = async function(){
+  const cfg = await colGet('config'); aliasAplicar(cfg);
   const [clientes, nuevos, ventas] = await Promise.all([colGet('clientes'), clientesDesdeRegistros(), colGet('ventas')]);
+  window._cliCache = clientes;
   const stats = {}; ventas.filter(v=>v.estado==='venta' || v.estado==='pendiente').forEach(v=>{ const k=nkey(v.cliente); const o=stats[k]=stats[k]||{n:0,monto:0}; o.n++; o.monto+=num(v.monto); });
   clientes.sort((a,b)=>(stats[nkey(b.nombre)]?.monto||0)-(stats[nkey(a.nombre)]?.monto||0));
+  [...CL.sel].forEach(id=>{ if(!clientes.some(c=>c.id===id)) CL.sel.delete(id); });
+  // Posibles repetidos: mismo nombre al quitar acentos y espacios
+  const porK = {}; clientes.forEach(c=>{ (porK[nkey(c.nombre)] = porK[nkey(c.nombre)]||[]).push(c); });
+  const repetidos = Object.values(porK).filter(l=>l.length>1);
+  const q = _acc(CL.q).trim();
+  const vis = clientes.filter(c=>!q || _acc(c.nombre+' '+(c.contacto||'')).includes(q));
+  const fila = c=>{
+    const st = stats[nkey(c.nombre)]||{n:0,monto:0};
+    if(CL.edit===c.id) return `<tr class="tc-full"><td colspan="6"><div class="cl-edit">
+      <label>Nombre<input id="cle_nombre" value="${esc(c.nombre)}"></label>
+      <label>Tipo<select id="cle_tipo">${Object.entries({puntoVenta:'Punto de venta', vendedor:'Vendedor', cliente:'Cliente'}).map(([k,l])=>`<option value="${k}" ${c.tipo===k?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label>Contacto<input id="cle_contacto" value="${esc(c.contacto||'')}"></label>
+      <p class="text-xs" style="color:var(--text-soft)">Si cambias el nombre, también se cambia en sus ${st.n} ventas, en Producciones y en la simulación.</p>
+      <div class="cl-acts"><button class="btn-primary" onclick="cliGuardarEdicion('${c.id}')">Guardar</button><button class="btn-soft" onclick="CL.edit=null;RENDERERS.clientes()">Cancelar</button></div></div></td></tr>`;
+    return `<tr class="${CL.sel.has(c.id)?'cl-on':''}"><td class="tc-title" data-l="Nombre"><label class="cl-ck"><input type="checkbox" ${CL.sel.has(c.id)?'checked':''} onchange="cliSel('${c.id}',this.checked)" aria-label="Elegir ${esc(c.nombre)} para unir"><span>${esc(c.nombre)}</span></label></td><td data-l="Tipo">${esc(TIPO_LABEL[c.tipo]||c.tipo||'')}</td><td data-l="Ventas">${st.n}</td><td data-l="Total">${money(st.monto)}</td><td data-l="Contacto">${esc(c.contacto||'')}</td>
+      <td data-l=""><span class="cl-acts"><button class="text-xs cl-lnk" onclick="CL.edit='${c.id}';RENDERERS.clientes()">✏️ Editar</button><button class="text-xs cl-lnk" style="color:var(--danger)" onclick="delCliente('${c.id}')">Eliminar</button></span></td></tr>`;
+  };
+  const selL = clientes.filter(c=>CL.sel.has(c.id));
   $view.innerHTML = `<h2 class="text-lg font-bold mb-3">Clientes / puntos de venta</h2>
     ${nuevos.length>0 ? `<div class="card p-3 mb-3 flex items-center justify-between gap-3 flex-wrap"><p class="text-sm">Hay <b>${nuevos.length}</b> clientes en tus registros de ventas y producciones que aún no están aquí.</p><button class="btn-primary" onclick="cargarClientesRegistros()">Agregarlos</button></div>` : ''}
+    ${repetidos.length ? `<div class="card p-3 mb-3 text-sm">Parece que hay nombres repetidos: ${repetidos.map(l=>`<button class="cl-rep" data-ids="${l.map(c=>c.id).join(',')}" onclick="cliSelVarios(this.dataset.ids)">${l.map(c=>esc(c.nombre)).join(' = ')}</button>`).join(' ')} <span style="color:var(--text-soft)">Tócalo para elegirlos y unirlos.</span></div>` : ''}
     <div class="card p-3 mb-3 grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
       <input id="cl_nombre" placeholder="Nombre">
       <select id="cl_tipo"><option value="puntoVenta">Punto de venta</option><option value="vendedor">Vendedor</option><option value="cliente">Cliente</option></select>
       <input id="cl_contacto" placeholder="Contacto">
       <button class="btn-primary" onclick="addCliente()">Agregar</button>
     </div>
-    <div class="card p-3 scrollx"><table><thead><tr><th>Nombre</th><th>Tipo</th><th>Ventas</th><th>Total</th><th>Contacto</th><th></th></tr></thead>
-    <tbody>${clientes.map(c=>{ const st=stats[nkey(c.nombre)]||{n:0,monto:0}; return `<tr><td>${esc(c.nombre)}</td><td>${esc(TIPO_LABEL[c.tipo]||c.tipo||'')}</td><td>${st.n}</td><td>${money(st.monto)}</td><td>${esc(c.contacto||'')}</td>
-    <td><button class="text-xs" style="color:var(--danger)" onclick="delCliente('${c.id}')">eliminar</button></td></tr>`;}).join('') || '<tr><td colspan="6" class="text-xs" style="color:var(--text-soft)">Sin clientes registrados.</td></tr>'}</tbody></table></div>`;
+    <p class="text-xs mb-2" style="color:var(--text-soft)">Para unir dos o más nombres que son la misma persona o lugar, márcalos con la casilla y toca <b>Unir</b>. Sus ventas y producciones quedan con un solo nombre. Todo se puede deshacer con ↶.</p>
+    <input type="search" class="w-full mb-2" placeholder="Buscar cliente…" value="${esc(CL.q)}" oninput="CL.q=this.value;cliRepintarLista()">
+    <div id="clLista">${''}</div>
+    ${selL.length ? `<div class="cl-bar"><span><b>${selL.length}</b> elegido${selL.length>1?'s':''}: ${selL.map(c=>esc(c.nombre)).join(', ')}</span>
+      <span class="cl-acts">${selL.length>1?`<button class="btn-primary" onclick="cliUnirAbrir()">Unir</button>`:''}<button class="btn-soft" onclick="CL.sel.clear();RENDERERS.clientes()">Quitar selección</button></span></div>` : ''}`;
+  window.cliRepintarLista = ()=>{
+    const q = _acc(CL.q).trim();
+    const vis = clientes.filter(c=>!q || _acc(c.nombre+' '+(c.contacto||'')).includes(q));
+    document.getElementById('clLista').innerHTML = `<div class="card p-3 scrollx"><table><thead><tr><th>Nombre</th><th>Tipo</th><th>Ventas</th><th>Total</th><th>Contacto</th><th></th></tr></thead>
+    <tbody>${vis.map(fila).join('') || '<tr><td colspan="6" class="text-xs" style="color:var(--text-soft)">Sin clientes registrados.</td></tr>'}</tbody></table></div>`;
+    etiquetarTablas(document.getElementById('clLista'));
+  };
+  cliRepintarLista();
+  if(CL.edit){ const i=document.getElementById('cle_nombre'); if(i){ i.focus(); i.scrollIntoView({block:'center'}); } }
 };
+window.cliSel = (id, on)=>{ on ? CL.sel.add(id) : CL.sel.delete(id); RENDERERS.clientes(); };
+window.cliSelVarios = ids=>{ ids.split(',').forEach(id=>CL.sel.add(id)); RENDERERS.clientes(); };
+window.cliGuardarEdicion = async(id)=>{
+  const c = (window._cliCache||[]).find(x=>x.id===id); if(!c) return;
+  const nombre = document.getElementById('cle_nombre').value.trim(), tipo = document.getElementById('cle_tipo').value, contacto = document.getElementById('cle_contacto').value.trim();
+  if(!nombre){ toast('Escribe un nombre.', {tipo:'warn'}); return; }
+  const otro = (window._cliCache||[]).find(x=>x.id!==id && nkey(x.nombre)===nkey(nombre));
+  if(otro){
+    if(!confirm('Ya existe el cliente "'+otro.nombre+'". ¿Unir "'+c.nombre+'" con "'+otro.nombre+'"? Todas sus ventas y producciones quedarán con un solo nombre.')) return;
+    await cliUnir([otro, c], nombre, {tipo:otro.tipo||tipo, contacto:otro.contacto||contacto}, otro.id);
+    CL.edit = null; RENDERERS.clientes(); return;
+  }
+  await cliUnir([c], nombre, {tipo, contacto}, id);
+  CL.edit = null; RENDERERS.clientes();
+};
+window.cliUnirAbrir = async()=>{
+  const sel = (window._cliCache||[]).filter(c=>CL.sel.has(c.id)); if(sel.length<2) return;
+  const imp = await cliImpacto(sel.map(c=>c.nombre));
+  document.getElementById('cliOverlay')?.remove();
+  const ov = document.createElement('div'); ov.className='qover'; ov.id='cliOverlay';
+  ov.onclick = e=>{ if(e.target===ov) ov.remove(); };
+  ov.innerHTML = `<div class="qsheet"><div class="flex justify-between items-center"><h3>Unir clientes</h3><button class="qchip" onclick="document.getElementById('cliOverlay').remove()" aria-label="Cerrar">✕</button></div>
+    <p class="text-sm mt-2">Estos ${sel.length} nombres son el mismo cliente. ¿Con qué nombre se queda?</p>
+    <div class="cl-opc">${sel.map((c,i)=>`<label><input type="radio" name="clu_n" value="${c.id}" ${i===0?'checked':''} onchange="document.getElementById('clu_txt').value=this.dataset.n" data-n="${esc(c.nombre)}"> ${esc(c.nombre)} <small>${esc(TIPO_LABEL[c.tipo]||c.tipo||'')}</small></label>`).join('')}</div>
+    <label class="text-sm block mt-2">Nombre final (puedes corregirlo)<input id="clu_txt" class="w-full" value="${esc(sel[0].nombre)}"></label>
+    <p class="text-sm mt-3">Se cambiarán <b>${imp.ventas}</b> ventas y <b>${imp.prods}</b> semanas de producción. Los demás nombres se quitan de la lista de clientes.</p>
+    <div class="cl-acts mt-3"><button class="btn-primary" onclick="cliUnirConfirmar()">Unir</button><button class="btn-soft" onclick="document.getElementById('cliOverlay').remove()">Cancelar</button></div></div>`;
+  document.body.appendChild(ov);
+};
+window.cliUnirConfirmar = async()=>{
+  const sel = (window._cliCache||[]).filter(c=>CL.sel.has(c.id));
+  const quedaId = (document.querySelector('input[name=clu_n]:checked')||{}).value || sel[0].id;
+  const nombre = document.getElementById('clu_txt').value.trim(); if(!nombre){ toast('Escribe el nombre final.', {tipo:'warn'}); return; }
+  const queda = sel.find(c=>c.id===quedaId) || sel[0];
+  document.getElementById('cliOverlay')?.remove();
+  const contacto = queda.contacto || (sel.find(c=>c.contacto)||{}).contacto || '';
+  await cliUnir(sel, nombre, {tipo:queda.tipo, contacto}, queda.id);
+  CL.sel.clear(); RENDERERS.clientes();
+};
+async function cliImpacto(nombres){
+  const ks = new Set(nombres.map(nkey));
+  const [ventas, prods] = await Promise.all([colGet('ventas'), colGet('producciones')]);
+  return {ventas: ventas.filter(v=>ks.has(nkey(v.cliente))).length,
+    prods: prods.filter(p=>(p.items||[]).some(i=>ks.has(nkey(i.cliente))) || Object.keys(p.entregados||{}).some(d=>ks.has(nkey(d)))).length};
+}
+// Renombra y/o une: todos los registros con alguno de esos nombres quedan con `nombre`. Una sola acción en la bitácora (se deshace con ↶).
+async function cliUnir(lista, nombre, extra, quedaId){
+  const viejos = [...new Set(lista.map(c=>c.nombre))];
+  const ks = new Set(viejos.map(n=>_acc(n).replace(/[^a-z0-9]/g,'')).concat(viejos.map(nkey)));
+  const es = n => n!=null && n!=='' && (ks.has(nkey(n)) || ks.has(_acc(n).replace(/[^a-z0-9]/g,'')));
+  bitEtiqueta(lista.length>1 ? 'Unir clientes: '+viejos.join(' + ')+' → '+nombre : (viejos[0]!==nombre ? 'Cambiar nombre de cliente: '+viejos[0]+' → '+nombre : 'Editar cliente '+nombre));
+  const vivo = ()=>{ BIT.gesto.t = Date.now(); };   // que todo quede en la misma acción aunque tarde
+  trabajando(true);
+  let nV = 0, nP = 0;
+  try{
+    const [ventas, prods, cfg] = await Promise.all([colGet('ventas'), colGet('producciones'), colGet('config')]);
+    // 1) el cliente que se queda
+    const base = (window._cliCache||[]).find(c=>c.id===quedaId) || lista[0];
+    const {id:_i, ...datos} = base;
+    await docSet('clientes', quedaId, {...datos, ...extra, nombre});
+    // 2) ventas
+    const vs = ventas.filter(v=>es(v.cliente) && v.cliente!==nombre);
+    for(let i=0;i<vs.length;i+=20){ vivo(); await Promise.all(vs.slice(i,i+20).map(v=>{ const {id, ...d}=v; return docSet('ventas', id, {...d, cliente:nombre, _ts:d.actualizado||Date.now()}); })); }
+    nV = vs.length;
+    // 3) producciones (destinos de cada sabor y entregas marcadas)
+    for(const p of prods){
+      const tocaItems = (p.items||[]).some(i=>es(i.cliente) && i.cliente!==nombre);
+      const tocaEnt = Object.keys(p.entregados||{}).some(d=>es(d) && d!==nombre);
+      if(!tocaItems && !tocaEnt) continue;
+      const {id, ...d} = p;
+      const items = (d.items||[]).map(i=>es(i.cliente) ? {...i, cliente:nombre} : i);
+      // juntar renglones que quedaron iguales (mismo destino, sabor y día)
+      const m = new Map(); items.forEach(i=>{ const k=kc(kc(i.cliente,i.sabor),i.fecha||''); const x=m.get(k); if(x) x.cantidad = num(x.cantidad)+num(i.cantidad); else m.set(k, {...i}); });
+      const nd = {...d, items:[...m.values()]};
+      if(d.entregados){ const e = {}; Object.entries(d.entregados).forEach(([k,v])=>{ const kk = es(k) ? nombre : k; e[kk] = e[kk] && v ? (e[kk] > v ? e[kk] : v) : (e[kk] || v); }); nd.entregados = e; }
+      vivo(); await docSet('producciones', id, nd); nP++;
+    }
+    // 4) quitar los otros nombres de la lista
+    for(const c of lista){ if(c.id!==quedaId){ vivo(); await docDelete('clientes', c.id, {silencioso:true}); } }
+    // 5) recordar el cambio para registros que aún traigan el nombre viejo
+    const prev = ((cfg.find(x=>x.id==='clientesAlias')||{}).mapa) || {};
+    const mapa = {}; Object.entries(prev).forEach(([k,v])=>{ mapa[k] = es(v) ? nombre : v; });
+    viejos.forEach(n=>{ const k=_acc(n).replace(/[^a-z0-9]/g,''); if(k && k!==_acc(nombre).replace(/[^a-z0-9]/g,'')) mapa[k] = nombre; });
+    delete mapa[_acc(nombre).replace(/[^a-z0-9]/g,'')];
+    if(JSON.stringify(mapa)!==JSON.stringify(prev)){ vivo(); await docSet('config', 'clientesAlias', {mapa, actualizado:Date.now()}); }
+    aliasAplicar([{id:'clientesAlias', mapa}]);
+    // 6) la simulación (lista predeterminada y lo que está en pantalla)
+    const pred = cfg.find(x=>x.id==='simPredeterminado');
+    if(pred && (pred.destinos||[]).some(x=>es(x.nombre) && x.nombre!==nombre)){
+      const {id:_p, ...pd} = pred; const vistos = new Set();
+      pd.destinos = pd.destinos.map(x=>es(x.nombre) ? {...x, nombre} : x).filter(x=>{ const k=nkey(x.nombre); if(vistos.has(k)) return false; vistos.add(k); return true; });
+      vivo(); await docSet('config', 'simPredeterminado', pd); simPred = pd;
+    }
+    if(simRows.some(r=>es(r) && r!==nombre)){
+      const nRows = [];
+      simRows.forEach(r=>{
+        const nr = es(r) ? nombre : r;
+        if(nr!==r){ simCols.forEach(c=>{ const v=num(simVals[kc(r,c)]); if(v){ simVals[kc(nr,c)] = num(simVals[kc(nr,c)])+v; } delete simVals[kc(r,c)]; }); simRowTipo[nr] = simRowTipo[nr]||simRowTipo[r]; delete simRowTipo[r]; }
+        if(!nRows.includes(nr)) nRows.push(nr);
+      });
+      simRows = nRows; simGuardarBorrador();
+    }
+  }catch(e){
+    console.error(e); trabajando(false);
+    toast('No se terminó de guardar. Lo que sí se cambió se puede deshacer con ↶.', {tipo:'err'}); return;
+  }
+  trabajando(false);
+  const gid = BIT.grupo && BIT.grupo.gestoId===BIT.gesto.id ? BIT.grupo.id : null;
+  const txt = lista.length>1 ? 'Listo: '+viejos.join(' + ')+' ahora son "'+nombre+'"' : (viejos[0]!==nombre ? 'Listo: "'+viejos[0]+'" ahora se llama "'+nombre+'"' : 'Cliente guardado');
+  toast(txt+(nV||nP ? ' ('+nV+' ventas, '+nP+' semanas de producción).' : '.'), {tipo:'ok', dur:7000, ...(gid ? {accion:{txt:'Deshacer', fn:()=>bitDeshacer(gid)}} : {})});
+}
 window.cargarClientesRegistros = async()=>{
   const nuevos = await clientesDesdeRegistros();
   if(nuevos.length && await cargarLote('clientes', nuevos)){
