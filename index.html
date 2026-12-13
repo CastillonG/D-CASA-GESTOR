@@ -494,6 +494,43 @@
     /* Botones de texto pequeños más fáciles de tocar */
     button.text-xs{ min-height:34px; padding:.35rem .25rem; }
   }
+  /* ---- Deshacer (historial) y editar registros (13 dic) ---- */
+  .tb-undo{ min-height:40px; min-width:44px; padding:0 .7rem; border-radius:10px; border:1px solid rgba(227,179,90,.55); color:var(--gold); background:transparent; font-size:.85rem; font-weight:600; display:flex; align-items:center; justify-content:center; gap:.35rem; position:relative; flex-shrink:0; }
+  .tb-undo svg{ width:20px; height:20px; }
+  .tb-undo:hover{ background:rgba(227,179,90,.12); }
+  .tb-undo.tiene::after{ content:''; position:absolute; top:5px; right:5px; width:8px; height:8px; border-radius:50%; background:#7fc27a; }
+  @media(max-width:420px){ .tb-undo span{ display:none; } .topbar{ gap:.5rem; } }
+  .bit-ult{ background:var(--card-bg); border:1px solid var(--border-c); border-left:4px solid var(--accent); border-radius:.7rem; padding:.8rem .9rem; display:flex; flex-direction:column; gap:.2rem; }
+  .bit-ult > span{ font-size:.7rem; letter-spacing:.06em; text-transform:uppercase; color:var(--text-soft); font-weight:600; }
+  .bit-ult b{ font-size:1rem; }
+  .bit-ult small{ color:var(--text-soft); font-size:.78rem; }
+  .bit-ult .btn-primary{ margin-top:.5rem; min-height:48px; font-size:1rem; }
+  .bit-item{ display:flex; gap:.7rem; align-items:flex-start; padding:.7rem 0; border-bottom:1px solid var(--border-c); }
+  .bit-item.hecho .bit-txt{ opacity:.55; }
+  .bit-txt{ flex:1; min-width:0; font-size:.9rem; overflow-wrap:anywhere; }
+  .bit-txt small{ display:block; font-size:.78rem; color:var(--text-soft); margin-top:.15rem; }
+  .bit-txt .bit-links{ display:flex; flex-wrap:wrap; gap:.6rem; margin-top:.2rem; }
+  .bit-txt .bit-links button{ color:var(--accent); }
+  .bit-b{ flex:none; padding:0 .8rem; font-size:.85rem; }
+  .bit-pie{ margin-top:1rem; padding-top:.8rem; }
+  .reg-cols{ display:flex; gap:.4rem; overflow-x:auto; padding-bottom:.2rem; }
+  .reg-cols .qchip{ flex:none; min-height:40px; }
+  .reg-item{ width:100%; display:flex; align-items:center; gap:.6rem; text-align:left; background:var(--card-bg); border:1px solid var(--border-c); border-radius:.7rem; padding:.7rem .85rem; margin-bottom:.45rem; min-height:56px; }
+  .reg-item span{ flex:1; min-width:0; }
+  .reg-item b{ display:block; font-size:.92rem; overflow-wrap:anywhere; }
+  .reg-item small{ display:block; font-size:.75rem; color:var(--text-soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .reg-item i{ font-style:normal; flex:none; }
+  .ed-campo{ display:flex; flex-direction:column; gap:.2rem; margin:.55rem 0; }
+  .ed-campo input, .ed-campo select, .ed-campo textarea{ width:100%; }
+  .ed-l{ font-size:.75rem; color:var(--text-soft); font-weight:600; display:flex; align-items:center; justify-content:space-between; gap:.4rem; }
+  .ed-x{ background:none; border:none; color:var(--danger); font-size:.75rem; min-height:30px; padding:0 .3rem; }
+  .ed-grupo{ border:1px solid var(--border-c); border-radius:.6rem; padding:.5rem .7rem .7rem; margin:.7rem 0; background:color-mix(in srgb, var(--card-bg) 60%, transparent); }
+  .ed-grupo > .ed-l{ font-size:.8rem; color:var(--text-main); }
+  .ed-elem{ border-top:1px dashed var(--border-c); padding-top:.3rem; margin-top:.4rem; }
+  .ed-elem-h{ display:flex; justify-content:space-between; align-items:center; }
+  .ed-elem-h small{ color:var(--text-soft); font-size:.72rem; }
+  .ed-add{ margin-top:.5rem; min-height:40px; padding:0 .8rem; font-size:.85rem; }
+  .ed-sheet .qfoot .ed-del{ flex:none; min-height:50px; padding:0 1rem; color:var(--danger); border-color:var(--danger); }
 </style>
 </head>
 <body class="min-h-screen">
@@ -503,6 +540,7 @@
     <div class="tb-logo">D</div>
     <div class="tb-title" id="tbTitle">Inicio<small>D'Casa Angel's Bakery</small></div>
     <span class="tb-sync" id="tbSync" title="Estado de conexión"></span>
+    <button id="btnUndo" class="tb-undo" onclick="abrirHistorial()" aria-label="Deshacer" title="Deshacer: ver y revertir lo último que hiciste" data-bit-ignorar><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span>Deshacer</span></button>
     <button id="btnHome" class="tb-btn hidden" aria-label="Volver al inicio">← Inicio</button>
   </header>
   <main class="main" id="app">
@@ -543,6 +581,7 @@ const MENU = [
   {id:'inventario', label:'Inventario'},
   {id:'clientes', label:'Clientes'},
   {id:'agenda', label:'Cursos y eventos'},
+  {id:'registros', label:'Editar registros'},
 ];
 
 let DB = null;
@@ -654,7 +693,7 @@ async function sembrarExcelDic2026(){
   try{
     const config = await colGet('config');
     const hecho = config.find(d=>d.id==='seedExcelDic2026');
-    if(hecho){ VENTAS_OMITIDAS = new Set(hecho.omitidasIds||[]); return false; }
+    if(hecho){ (hecho.omitidasIds||[]).forEach(id=>VENTAS_OMITIDAS.add(id)); return false; }
     const porId = new Map(hubData.ventas.map(v=>[v.id,v]));
     // 1) cobros: solo si en la app siguen pendientes (si ya las cobraste ahí, no se tocan)
     let pagadas = 0;
@@ -678,7 +717,7 @@ async function sembrarExcelDic2026(){
       if(manuales[k]>0){ manuales[k]--; omitidas.push(x.id); continue; }
       const {id, ...d} = x; await db.collection('ventas').doc(id).set(d); hubData.ventas.push({id, ...d}); agregadas++;
     }
-    VENTAS_OMITIDAS = new Set(omitidas);
+    omitidas.forEach(id=>VENTAS_OMITIDAS.add(id));
     await db.collection('config').doc('seedExcelDic2026').set({fecha:new Date().toISOString(), pagadas, agregadas, omitidasIds:omitidas});
     if(pagadas || agregadas) toast('Actualicé con el Excel: '+pagadas+' cobradas y '+agregadas+' ventas nuevas'+(omitidas.length?' ('+omitidas.length+' ya las tenías)':'')+'.', {tipo:'ok'});
     return pagadas>0 || agregadas>0;
@@ -997,12 +1036,14 @@ ICONS.mic = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-w
 ICONS.cobrar = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M17 7v8M15 9.5c0-1 .9-1.5 2-1.5s2 .5 2 1.5-1 1.3-2 1.5-2 .5-2 1.5.9 1.5 2 1.5 2-.5 2-1.5"/></svg>`;
 ICONS.cierre = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><circle cx="12" cy="14.5" r="2"/><path d="M7 3l5 3 5-3"/></svg>`;
 ICONS.inicio = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>`;
+ICONS.registros = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>`;
 ICONS.mas = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>`;
 const NAV_GRUPOS = [
   {t:'Operación', ids:['ventas','cobrar','cierre','simulacion','producciones','entregas','inventario']},
   {t:'Agenda', ids:['agenda']},
   {t:'Catálogo', ids:['insumos','clientes','equipo']},
   {t:'Análisis', ids:['dashboard']},
+  {t:'Corregir', ids:['registros']},
 ];
 const BOTTOM = ['inicio','ventas','simulacion','inventario','mas'];
 const LABEL = Object.fromEntries(MENU.map(m=>[m.id,m.label]));
@@ -1030,7 +1071,7 @@ window.abrirMas = ()=>{
   const act = window._vistaActual || 'inicio';
   const ov = document.createElement('div'); ov.className='qover'; ov.id='masOverlay';
   ov.onclick = e=>{ if(e.target===ov) ov.remove(); };
-  const ids = ['cierre','entregas','agenda','dashboard','producciones','insumos','clientes','equipo','ventas','cobrar','simulacion','inventario'];
+  const ids = ['cierre','entregas','agenda','dashboard','producciones','insumos','clientes','equipo','ventas','cobrar','simulacion','inventario','registros'];
   ov.innerHTML = `<div class="qsheet more-sheet" style="padding-bottom:2rem">
     <div class="flex justify-between items-center"><h3>Todas las secciones</h3><button class="qchip" onclick="document.getElementById('masOverlay').remove()">✕</button></div>
     <div class="grid-more">${ids.map(id=>`<button class="more-tile ${act===id?'active':''}" onclick="document.getElementById('masOverlay').remove();go('${id}')">${ICONS[id]}<span>${LABEL[id]}</span></button>`).join('')}</div>
@@ -1197,6 +1238,7 @@ async function docDelete(col,id,{silencioso=false}={}){
     delete CACHE[col+'/'+id];
     if(!silencioso){
       const n = nombreDe(previo);
+      if(BIT.raw){ toast('Eliminado'+(n?': '+n:'')+'.', {tipo:'info', accion:{txt:'Deshacer', fn:()=>bitDeshacerUltimoDe(col,id)}}); return; }
       toast('Eliminado'+(n?': '+n:'')+'.', previo ? {tipo:'info', accion:{txt:'Deshacer', fn:async()=>{
         try{ await docSet(col,id,previo); toast('Recuperado'+(n?': '+n:'')+'.', {tipo:'ok'});
           if(col==='eventos' && hubData.eventos && !hubData.eventos.some(x=>x.id===id)) hubData.eventos.push({id, ...previo});
@@ -1251,7 +1293,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '6dic-a';
+const APP_VERSION = '13dic-a';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -1315,7 +1357,14 @@ async function initFirebase(){
   $status.innerHTML = 'Sesión: '+esc(user.email)+' · guardado en la nube · v'+APP_VERSION+' · <button id="logoutBtn" class="text-xs" style="text-decoration:underline">salir</button>';
   document.getElementById('logoutBtn').onclick = async ()=>{ await A.signOut(auth); location.reload(); };
 
-  // Adaptador con la misma interfaz que usa el resto de la app
+  // Escrituras directas (sin anotar en el historial): las usa la bitácora para guardar y deshacer
+  BIT.raw = {
+    get: async (name, id)=>{ const d = await F.getDoc(F.doc(fs, name, id)); return d.exists() ? d.data() : null; },
+    set: (name, id, data, opts) => opts ? F.setDoc(F.doc(fs, name, id), data, opts) : F.setDoc(F.doc(fs, name, id), data),
+    del: (name, id) => F.deleteDoc(F.doc(fs, name, id)),
+    lista: async n => { const s = await F.getDocs(F.query(F.collection(fs, BIT_COL), F.orderBy('t','desc'), F.limit(n))); return s.docs.map(d=>({id:d.id, ...d.data()})); }
+  };
+  // Adaptador con la misma interfaz que usa el resto de la app. Todo set/delete pasa por la bitácora para poder deshacerlo.
   return {
     collection: name => ({
       get: async ()=>{
@@ -1323,8 +1372,8 @@ async function initFirebase(){
         return { docs: s.docs.map(d=>({ id:d.id, data:()=>d.data() })) };
       },
       doc: id => ({
-        set: (data, opts) => opts ? F.setDoc(F.doc(fs, name, id), data, opts) : F.setDoc(F.doc(fs, name, id), data),
-        delete: () => F.deleteDoc(F.doc(fs, name, id))
+        set: (data, opts) => bitEscribir(name, id, data, opts),
+        delete: () => bitEscribir(name, id, null)
       })
     })
   };
@@ -1343,6 +1392,466 @@ async function initFirebase(){
 
 // ============ RENDERERS ============
 const RENDERERS = {};
+
+// ================= Historial de cambios (bitácora) y deshacer en cualquier momento (v13dic-a) =================
+// Cada cosa que guardas o borras con un toque queda anotada en la colección `bitacora` con cómo estaba antes.
+// Así se puede deshacer aunque recargues la página, y en orden hacia atrás (no solo lo último).
+const BIT = { gesto:{id:0, t:0, txt:'', vista:''}, grupo:null, lista:null, timers:{}, raw:null, soloLocal:false };
+const BIT_COL = 'bitacora';
+const BIT_VENTANA = 20000; // un toque cuenta para lo que se guarde en los 20 s siguientes
+const COL_NOMBRE = {ventas:'Venta', producciones:'Producción', insumos:'Insumo', sabores:'Receta', clientes:'Cliente', cocineros:'Horneadora',
+  vendedores:'Vendedor', marketing:'Campaña', eventos:'Evento', config:'Ajuste'};
+const COL_PLURAL = {ventas:'Ventas', producciones:'Producciones', insumos:'Insumos', sabores:'Recetas (sabores)', clientes:'Clientes', cocineros:'Horneadoras',
+  vendedores:'Vendedores', marketing:'Campañas', eventos:'Eventos y agenda', config:'Ajustes internos'};
+const COL_FEM = new Set(['ventas','producciones','sabores','cocineros','marketing']);
+const bitGen = (col, raiz) => raiz + (COL_FEM.has(col) ? 'a' : 'o');
+const CONFIG_NOMBRE = {cierresSemana:'Cierres de semana', registrosBorrados:'Registros borrados'};
+function bitTextoDe(el){
+  if(!el) return '';
+  let t = el.getAttribute && (el.getAttribute('aria-label') || el.getAttribute('title')) || '';
+  if(!t && (el.tagName==='INPUT' || el.tagName==='SELECT' || el.tagName==='TEXTAREA')){
+    const lab = el.id && document.querySelector('label[for="'+el.id+'"]');
+    t = (lab && lab.textContent) || el.getAttribute('placeholder') || el.name || '';
+    if(!t){ const c = el.closest('td,label,div'); const l = c && c.getAttribute && c.getAttribute('data-l'); if(l) t = l; }
+  }
+  if(!t) t = el.textContent || '';
+  return t.replace(/\s+/g,' ').trim().slice(0,60);
+}
+function bitMarcarGesto(e){
+  const el = e.target && e.target.closest ? e.target.closest('button,a,[onclick],summary,label,input,select,textarea') : null;
+  if(el && el.closest && el.closest('[data-bit-ignorar]')) return;
+  BIT.gesto = {id:BIT.gesto.id+1, t:Date.now(), txt:bitTextoDe(el), vista:window._vistaActual||'inicio'};
+}
+document.addEventListener('click', bitMarcarGesto, true);
+document.addEventListener('change', bitMarcarGesto, true);
+document.addEventListener('keydown', e=>{ if(e.key==='Enter') bitMarcarGesto(e); }, true);
+// Para ponerle nombre claro a lo que se está guardando: bitEtiqueta('Editar venta de Juan')
+function bitEtiqueta(txt){ bitMarcarGesto({target:null}); BIT.gesto.etiqueta = txt; }
+window.bitEtiqueta = bitEtiqueta;
+
+function bitGrupoActual(col){
+  if(col===BIT_COL) return null;
+  const g = BIT.gesto;
+  if(!g.t || Date.now()-g.t > BIT_VENTANA) return null; // escrituras automáticas (cargas de datos) no se anotan
+  if(BIT.grupo && BIT.grupo.gestoId===g.id) return BIT.grupo;
+  BIT.grupo = {id:Date.now().toString(36)+Math.random().toString(36).slice(2,6), gestoId:g.id, t:Date.now(), boton:g.txt||'', etiqueta:g.etiqueta||'',
+    vista:g.vista||'inicio', usuario:USER_EMAIL||'', cambios:[], deshecho:false};
+  return BIT.grupo;
+}
+const bitClon = o => o==null ? o : JSON.parse(JSON.stringify(o));
+function bitFusionar(a, b){ // como set(...,{merge:true}): mezcla mapas a fondo
+  if(!a || typeof a!=='object' || Array.isArray(a) || !b || typeof b!=='object' || Array.isArray(b)) return bitClon(b);
+  const r = bitClon(a); Object.keys(b).forEach(k=>{ r[k] = (r[k] && typeof r[k]==='object' && !Array.isArray(r[k]) && b[k] && typeof b[k]==='object' && !Array.isArray(b[k])) ? bitFusionar(r[k], b[k]) : bitClon(b[k]); });
+  return r;
+}
+// Lo que pasa por el adaptador de la base: anota antes de escribir
+async function bitEscribir(col, id, data, opts){
+  const R = BIT.raw;
+  const g = bitGrupoActual(col);
+  if(!g) return data===null ? R.del(col,id) : R.set(col,id,data,opts);
+  let antes, conocido = true;
+  try{ antes = await R.get(col,id); }catch(e){ conocido = false; antes = null; }
+  await (data===null ? R.del(col,id) : R.set(col,id,data,opts));
+  const despues = data===null ? null : (opts && opts.merge ? bitFusionar(antes, data) : bitClon(data));
+  g.cambios.push({col, id, antes:bitClon(antes), despues, conocido});
+  bitAgendarGuardado(g);
+  bitPintarBoton();
+}
+function bitAgendarGuardado(g){ clearTimeout(BIT.timers[g.id]); BIT.timers[g.id] = setTimeout(()=>bitGuardarGrupo(g), 500); }
+function bitParaGuardar(g){
+  const o = {t:g.t, boton:g.boton, etiqueta:g.etiqueta, vista:g.vista, usuario:g.usuario, deshecho:!!g.deshecho, cambios:g.cambios};
+  if(g.deshechoEn) o.deshechoEn = g.deshechoEn;
+  if(g.rehacer) o.rehacer = g.rehacer;
+  // Firestore admite 1 MB por documento: si una carga masiva lo rebasa se guarda solo el resumen
+  if(JSON.stringify(o).length > 900000){ o.cambios = g.cambios.map(c=>({col:c.col, id:c.id, antes:null, despues:null, conocido:false})); o.grande = true; }
+  return o;
+}
+function bitLocal(){ try{ return JSON.parse(localStorage.getItem('bitacora_local')||'[]'); }catch(e){ return []; } }
+function bitGuardarLocal(g){
+  try{ const l = bitLocal().filter(x=>x.id!==g.id); l.unshift({id:g.id, ...bitParaGuardar(g)}); localStorage.setItem('bitacora_local', JSON.stringify(l.slice(0,80))); }catch(e){}
+}
+async function bitGuardarGrupo(g){
+  if(BIT.lista && !BIT.lista.some(x=>x.id===g.id)) BIT.lista.unshift(g);
+  if(BIT.soloLocal){ bitGuardarLocal(g); return; }
+  try{ await BIT.raw.set(BIT_COL, g.id, bitParaGuardar(g)); }
+  catch(e){ console.error('bitácora', e); BIT.soloLocal = true; bitGuardarLocal(g); }
+}
+async function bitCargar(){
+  let nube = [];
+  if(BIT.raw && !BIT.soloLocal){
+    try{ nube = await BIT.raw.lista(60); }catch(e){ console.error('bitácora', e); BIT.soloLocal = true; }
+  }
+  const porId = new Map();
+  [...bitLocal(), ...nube].forEach(x=>porId.set(x.id, x));
+  if(BIT.lista) BIT.lista.forEach(x=>porId.set(x.id, x)); // lo de esta sesión manda
+  if(BIT.grupo && BIT.grupo.cambios.length) porId.set(BIT.grupo.id, BIT.grupo);
+  BIT.lista = [...porId.values()].sort((a,b)=>b.t-a.t).slice(0,80);
+  return BIT.lista;
+}
+
+// ---------- Descripciones legibles ----------
+function bitPiezas(d){
+  if(!d) return 0;
+  if(Array.isArray(d.items) && d.items.length) return d.items.reduce((a,i)=>a+num(i.piezas!=null?i.piezas:i.cantidad),0);
+  return num(d.cantidad);
+}
+function bitNombreDoc(col, id, d){
+  if(col==='config') return CONFIG_NOMBRE[id] || id;
+  if(!d) return '';
+  if(col==='ventas'){
+    const p = bitPiezas(d), m = num(d.monto!=null?d.monto:d.total);
+    return [d.cliente||'(sin cliente)', d.fecha||'', p?p+' pzs':'', m?moneyShort(m):''].filter(Boolean).join(' · ');
+  }
+  if(col==='producciones') return 'Semana '+(d.semanaNum || d.semana || id)+(bitPiezas(d)?' · '+bitPiezas(d)+' pzs':'');
+  if(col==='eventos') return [d.titulo, d.fecha].filter(Boolean).join(' · ');
+  return d.nombre || d.titulo || d.cliente || d.semana || id;
+}
+const bitCorto = v => v==null ? '—' : typeof v==='object' ? (Array.isArray(v) ? v.length+' elementos' : '…') : typeof v==='boolean' ? (v?'sí':'no') : String(v).slice(0,30);
+function bitDiferencias(a, b, pref='', out=[]){
+  if(!a || !b || typeof a!=='object' || typeof b!=='object') return out;
+  const ks = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k=>k!=='actualizado');
+  ks.filter(k=>JSON.stringify(a[k])!==JSON.stringify(b[k])).forEach(k=>{
+    const lab = pref + (Array.isArray(a) ? '#'+(Number(k)+1) : campoEtiqueta(k));
+    const oa = a[k] && typeof a[k]==='object', ob = b[k] && typeof b[k]==='object';
+    if(oa && ob && Array.isArray(a[k])===Array.isArray(b[k]) && out.length<6) bitDiferencias(a[k], b[k], lab+' › ', out);
+    else if(a[k]===undefined && ob) out.push(lab+' agregado');
+    else if(b[k]===undefined && oa) out.push(lab+' quitado');
+    else out.push(lab+': '+bitCorto(a[k])+' → '+bitCorto(b[k]));
+  });
+  return out;
+}
+function bitDescCambio(c){
+  const tipo = COL_NOMBRE[c.col] || c.col;
+  const nombre = bitNombreDoc(c.col, c.id, c.despues || c.antes);
+  if(!c.antes && c.despues) return {verbo:'Nuevo', txt:tipo+' '+bitGen(c.col,'nuev')+': '+nombre, detalle:[]};
+  if(c.antes && !c.despues) return {verbo:'Borrado', txt:tipo+' '+bitGen(c.col,'borrad')+': '+nombre, detalle:[]};
+  return {verbo:'Cambio', txt:tipo+' '+bitGen(c.col,'editad')+': '+nombre, detalle:bitDiferencias(c.antes, c.despues)};
+}
+function bitDescGrupo(g){
+  const cs = g.cambios||[];
+  if(g.etiqueta) return g.etiqueta;
+  if(!cs.length) return 'Sin cambios';
+  if(cs.length===1) return bitDescCambio(cs[0]).txt;
+  const porCol = {}; cs.forEach(c=>porCol[c.col]=(porCol[c.col]||0)+1);
+  const unicos = new Set(cs.map(c=>c.col+'/'+c.id));
+  if(unicos.size===1) return bitDescCambio({...cs[0], despues:cs[cs.length-1].despues}).txt;
+  return cs.length+' cambios: '+Object.entries(porCol).map(([k,n])=>(COL_PLURAL[k]||k).toLowerCase()+' ×'+n).join(', ');
+}
+function bitDondeGrupo(g){ return (LABEL[g.vista] || 'Inicio') + (g.boton ? ' · botón “'+g.boton+'”' : ''); }
+function bitHace(t){
+  const s = Math.round((Date.now()-t)/1000);
+  if(s<60) return 'hace un momento';
+  if(s<3600) return 'hace '+Math.round(s/60)+' min';
+  const d = new Date(t), hoy = new Date();
+  const hora = d.toLocaleTimeString('es-MX',{hour:'numeric', minute:'2-digit'});
+  if(d.toDateString()===hoy.toDateString()) return 'hoy '+hora;
+  return d.toLocaleDateString('es-MX',{weekday:'short', day:'numeric', month:'short'})+' '+hora;
+}
+
+// ---------- Deshacer / rehacer ----------
+const bitTocaA = (g, set) => (g.cambios||[]).some(c=>set.has(c.col+'/'+c.id));
+function bitPosteriores(g){
+  // cambios hechos DESPUÉS sobre los mismos registros: hay que deshacerlos primero para no perderlos a medias
+  const lista = (BIT.lista||[]).filter(x=>!x.deshecho && x.t>g.t && x.id!==g.id).sort((a,b)=>a.t-b.t);
+  const toca = new Set((g.cambios||[]).map(c=>c.col+'/'+c.id));
+  const out = [];
+  lista.forEach(x=>{ if(bitTocaA(x, toca)){ out.push(x); (x.cambios||[]).forEach(c=>toca.add(c.col+'/'+c.id)); } });
+  return out.sort((a,b)=>b.t-a.t);
+}
+async function bitAplicarDeshacer(g){
+  const R = BIT.raw, rehacer = [];
+  const cs = (g.cambios||[]).filter(c=>c.conocido!==false);
+  for(const c of [...cs].reverse()){
+    let actual = null; try{ actual = await R.get(c.col, c.id); }catch(e){}
+    rehacer.push({col:c.col, id:c.id, estado:bitClon(actual)});
+    if(c.antes==null) await R.del(c.col, c.id); else await R.set(c.col, c.id, c.antes);
+    delete CACHE[c.col+'/'+c.id];
+  }
+  g.deshecho = true; g.deshechoEn = Date.now(); g.rehacer = rehacer;
+  await bitGuardarGrupo(g);
+  return cs.length < (g.cambios||[]).length;
+}
+async function bitAplicarRehacer(g){
+  const R = BIT.raw;
+  for(const r of [...(g.rehacer||[])].reverse()){
+    if(r.estado==null) await R.del(r.col, r.id); else await R.set(r.col, r.id, r.estado);
+    delete CACHE[r.col+'/'+r.id];
+  }
+  g.deshecho = false; delete g.deshechoEn; delete g.rehacer;
+  await bitGuardarGrupo(g);
+}
+async function bitDespues(cols){
+  if(cols.has('ventas')) sheetsProgramar();
+  try{ await refreshHub(); }catch(e){}
+  rePintar(); bitPintarBoton();
+  if(document.getElementById('bitOverlay')) bitPintarHoja();
+}
+function bitConfirmar(titulo, html, si, no){
+  return new Promise(res=>{
+    const ov = document.createElement('div'); ov.className='qover'; ov.style.zIndex='80'; ov.setAttribute('data-bit-ignorar','');
+    ov.innerHTML = `<div class="qsheet" style="padding-bottom:1.2rem;max-height:80vh"><h3>${titulo}</h3><div class="text-sm">${html}</div>
+      <div class="flex gap-2 mt-4"><button class="btn-soft flex-1" data-r="0">${no}</button><button class="btn-primary flex-1" data-r="1">${si}</button></div></div>`;
+    ov.onclick = e=>{ const b = e.target.closest('[data-r]'); if(b || e.target===ov){ ov.remove(); res(!!(b && b.dataset.r==='1')); } };
+    document.body.appendChild(ov);
+  });
+}
+window.bitDeshacer = async (id)=>{
+  if(!BIT.raw){ toast('Todavía estoy conectando con la nube. Espera unos segundos.', {tipo:'warn'}); return; }
+  if(!BIT.lista) await bitCargar();
+  const g = BIT.lista.find(x=>x.id===id); if(!g || g.deshecho) return;
+  if(g.grande){ toast('Esa acción fue una carga muy grande y no se guardó cómo estaba antes; no se puede deshacer desde aquí.', {tipo:'warn'}); return; }
+  const post = bitPosteriores(g);
+  if(post.length){
+    const ok = await bitConfirmar('Hay cambios más nuevos en esos registros',
+      `<p>Después de <b>${esc(bitDescGrupo(g))}</b> hiciste ${post.length===1?'otro cambio':post.length+' cambios'} a los mismos registros. Para deshacerlo sin dejar datos a medias, también se deshacen (del más nuevo al más viejo):</p>
+       <ul class="mt-2" style="list-style:disc;padding-left:1.2rem">${post.map(x=>`<li>${esc(bitDescGrupo(x))} <span style="color:var(--text-soft)">(${bitHace(x.t)})</span></li>`).join('')}</ul>`,
+      'Deshacer todo', 'Cancelar');
+    if(!ok) return;
+  }
+  const todos = [...post, g];
+  trabajando(true);
+  const cols = new Set(); let parcial = false;
+  try{
+    for(const x of todos){ parcial = (await bitAplicarDeshacer(x)) || parcial; (x.cambios||[]).forEach(c=>cols.add(c.col)); }
+  }catch(e){
+    console.error(e); trabajando(false);
+    toast('No se pudo deshacer: '+(MSG_ERR[(e&&e.code||'').replace('firestore/','')] || 'revisa tu conexión e inténtalo de nuevo.'), {tipo:'err'});
+    bitDespues(cols); return;
+  }
+  trabajando(false);
+  const txt = todos.length===1 ? 'Se deshizo: '+bitDescGrupo(g) : 'Se deshicieron '+todos.length+' acciones, hasta: '+bitDescGrupo(g);
+  toast(txt + (parcial ? ' (algún cambio no tenía copia y se dejó igual)' : ''), {tipo:'ok', dur:9000, accion:{txt:'Rehacer', fn:()=>bitRehacerVarios(todos.map(x=>x.id).reverse())}});
+  bitDespues(cols);
+};
+async function bitRehacerVarios(ids){
+  if(!BIT.lista) await bitCargar();
+  const cols = new Set(); trabajando(true);
+  try{ for(const id of ids){ const g = BIT.lista.find(x=>x.id===id); if(g && g.deshecho){ await bitAplicarRehacer(g); (g.cambios||[]).forEach(c=>cols.add(c.col)); } } }
+  catch(e){ console.error(e); toast('No se pudo rehacer. Revisa tu conexión.', {tipo:'err'}); }
+  trabajando(false);
+  const g = BIT.lista.find(x=>x.id===ids[ids.length-1]);
+  toast('Se rehízo: '+(g?bitDescGrupo(g):'la acción'), {tipo:'ok'});
+  bitDespues(cols);
+}
+window.bitRehacer = async (id)=>{
+  if(!BIT.lista) await bitCargar();
+  const g = BIT.lista.find(x=>x.id===id); if(!g || !g.deshecho) return;
+  // rehacer en orden: si algo más viejo de esos registros sigue deshecho, se rehace primero
+  const toca = new Set((g.cambios||[]).map(c=>c.col+'/'+c.id));
+  const antes = BIT.lista.filter(x=>x.deshecho && x.t<g.t && bitTocaA(x, toca)).sort((a,b)=>a.t-b.t);
+  await bitRehacerVarios([...antes.map(x=>x.id), g.id]);
+};
+
+// ---------- Botón y hoja de historial ----------
+function bitPintarBoton(){
+  const b = document.getElementById('btnUndo'); if(!b) return;
+  const hay = (BIT.grupo && BIT.grupo.cambios.length && !BIT.grupo.deshecho) || (BIT.lista||[]).some(x=>!x.deshecho);
+  b.classList.toggle('tiene', !!hay);
+}
+window.abrirHistorial = async ()=>{
+  document.getElementById('bitOverlay')?.remove();
+  const ov = document.createElement('div'); ov.className='qover'; ov.id='bitOverlay'; ov.setAttribute('data-bit-ignorar','');
+  ov.onclick = e=>{ if(e.target===ov) ov.remove(); };
+  ov.innerHTML = `<div class="qsheet bit-sheet"><div class="flex justify-between items-center"><h3>Deshacer cambios</h3><button class="qchip" onclick="document.getElementById('bitOverlay').remove()" aria-label="Cerrar">✕</button></div><div id="bitCuerpo"><p class="text-sm" style="color:var(--text-soft)">Cargando historial…</p></div></div>`;
+  document.body.appendChild(ov);
+  await bitCargar(); bitPintarHoja();
+};
+function bitPintarHoja(){
+  const el = document.getElementById('bitCuerpo'); if(!el) return;
+  const lista = (BIT.lista||[]).filter(g=>(g.cambios||[]).length);
+  const ult = lista.find(g=>!g.deshecho);
+  const item = g => {
+    const cs = g.cambios||[];
+    const det = cs.length===1 ? bitDescCambio(cs[0]).detalle : [];
+    const regs = [...new Map(cs.map(c=>[c.col+'/'+c.id, c])).values()].filter(c=>c.col!=='config' || c.id==='cierresSemana');
+    return `<div class="bit-item ${g.deshecho?'hecho':''}">
+      <div class="bit-txt"><b>${esc(bitDescGrupo(g))}</b>
+        ${det.length?`<small>${det.slice(0,4).map(esc).join(' · ')}</small>`:''}
+        ${cs.length>1?`<small>${cs.slice(0,4).map(c=>esc(bitDescCambio(c).txt)).join('<br>')}${cs.length>4?'<br>… y '+(cs.length-4)+' más':''}</small>`:''}
+        <small class="bit-meta">${bitHace(g.t)} · ${esc(bitDondeGrupo(g))}${g.deshecho?' · <b>deshecho</b>':''}</small>
+        ${regs.length && regs.length<=3 ? `<span class="bit-links">${regs.map(c=>`<button class="text-xs" onclick="abrirEditor('${c.col}','${esc(c.id)}')">✏️ Editar ${esc((COL_NOMBRE[c.col]||c.col).toLowerCase())}</button>`).join(' ')}</span>`:''}
+      </div>
+      ${g.deshecho ? `<button class="btn-soft bit-b" onclick="bitRehacer('${g.id}')">Rehacer</button>` : `<button class="btn-primary bit-b" onclick="bitDeshacer('${g.id}')">Deshacer</button>`}
+    </div>`;
+  };
+  el.innerHTML = `
+    ${ult ? `<div class="bit-ult"><span>Lo último que hiciste</span><b>${esc(bitDescGrupo(ult))}</b><small>${bitHace(ult.t)} · ${esc(bitDondeGrupo(ult))}</small>
+      <button class="btn-primary" onclick="bitDeshacer('${ult.id}')">↶ Deshacer esto</button></div>` : ''}
+    ${BIT.soloLocal ? `<p class="text-xs mb-2" style="color:var(--danger)">La nube no dejó guardar el historial (revisa las reglas de Firestore para la colección “bitacora”). Por ahora se guarda solo en este dispositivo.</p>`:''}
+    <p class="qlbl">Historial (del más nuevo al más viejo)</p>
+    ${lista.length ? lista.map(item).join('') : vacio('↶','Aún no hay cambios anotados','Desde ahora, cada cosa que guardes o borres aparece aquí y se puede deshacer, aunque recargues la página.','','')}
+    <div class="bit-pie"><p class="text-xs" style="color:var(--text-soft)">¿Algo que registraste antes de que existiera este historial? Búscalo y corrígelo o bórralo en <b>Editar registros</b>.</p>
+      <button class="btn-soft mt-2" onclick="document.getElementById('bitOverlay').remove();go('registros')">✏️ Editar registros</button></div>`;
+}
+
+// ================= Editar cualquier registro (todas las colecciones) =================
+const CAMPO_ETQ = {cliente:'Cliente', fecha:'Fecha', fechaProduccion:'Fecha de producción', semana:'Semana', semanaNum:'Número de semana', semanaProduccion:'Semana de producción',
+  semanaVenta:'Semana de venta', tipo:'Tipo', estado:'Estado', metodoPago:'Método de pago', sabor:'Sabor', cantidad:'Cantidad', piezas:'Piezas', items:'Productos',
+  monto:'Monto', total:'Total', precio:'Precio', pagado:'Pagado', comentario:'Comentario', nombre:'Nombre', titulo:'Título', nota:'Nota', existencia:'Existencia',
+  unidad:'Unidad', costo:'Costo', cantidadPresentacion:'Cantidad por presentación', presentacion:'Presentación', dondeCompra:'Dónde se compra', link:'Link',
+  rinde:'Rinde (pzs)', filas:'Filas', meta:'Meta', entregados:'Entregados', telefono:'Teléfono', notas:'Notas', destino:'Destino', insumo:'Insumo',
+  pagos:'Pagos', horneadas:'Horneadas', insumosEntregados:'Material entregado', consumo:'Consumo', charolas:'Charolas', efectivo:'Efectivo', actualizado:'Actualizado'};
+function campoEtiqueta(k){ if(CAMPO_ETQ[k]) return CAMPO_ETQ[k]; const s = String(k).replace(/([a-z])([A-Z])/g,'$1 $2').replace(/_/g,' '); return s.charAt(0).toUpperCase()+s.slice(1); }
+const ED_COLS = ['ventas','producciones','insumos','sabores','clientes','cocineros','vendedores','marketing','eventos','config'];
+const ED = {col:'ventas', q:'', datos:{}, limite:40};
+RENDERERS.registros = async function(){
+  $view.innerHTML = `<h2 class="text-lg font-bold mb-1">Editar registros</h2>
+    <p class="text-sm mb-3" style="color:var(--text-soft)">Aquí está todo lo guardado. Toca un registro para corregir cualquier dato o borrarlo. Cada cambio queda en el historial y se puede deshacer con ↶.</p>
+    <div class="reg-cols" id="regCols"></div>
+    <input id="regQ" type="search" class="w-full mt-3 mb-3" placeholder="Buscar (cliente, nombre, fecha, semana…)" value="${esc(ED.q)}" oninput="ED.q=this.value;ED.limite=40;regPintar()">
+    <div id="regLista"><p class="text-sm" style="color:var(--text-soft)">Cargando…</p></div>`;
+  regPintarCols();
+  ED.datos[ED.col] = await colGet(ED.col);
+  regPintar();
+};
+window.ED = ED;
+function regPintarCols(){
+  const el = document.getElementById('regCols'); if(!el) return;
+  el.innerHTML = ED_COLS.map(c=>`<button class="qchip ${ED.col===c?'on':''}" onclick="regCol('${c}')">${COL_PLURAL[c]}</button>`).join('');
+}
+window.regCol = async c=>{ ED.col = c; ED.limite = 40; regPintarCols(); document.getElementById('regLista').innerHTML='<p class="text-sm" style="color:var(--text-soft)">Cargando…</p>'; ED.datos[c] = await colGet(c); regPintar(); };
+function regFecha(d){ return String(d.fecha || d.semana || d.fechaProduccion || ''); }
+window.regPintar = ()=>{
+  const el = document.getElementById('regLista'); if(!el) return;
+  const q = _acc(ED.q||'').trim();
+  let arr = (ED.datos[ED.col]||[]).slice();
+  if(q) arr = arr.filter(d=>_acc(JSON.stringify(d)).includes(q));
+  arr.sort((a,b)=> regFecha(b).localeCompare(regFecha(a)) || String(bitNombreDoc(ED.col,a.id,a)).localeCompare(String(bitNombreDoc(ED.col,b.id,b))));
+  const total = arr.length; arr = arr.slice(0, ED.limite);
+  el.innerHTML = total ? `<p class="text-xs mb-2" style="color:var(--text-soft)">${total} registro${total===1?'':'s'}</p>` + arr.map(d=>{
+    const {id, ...x} = d;
+    const sub = ED.col==='ventas' ? [x.tipo, x.estado, x.pagado?'pagada':'', x.comentario].filter(Boolean).join(' · ')
+      : ED.col==='insumos' ? [x.existencia!=null?'existencia '+x.existencia+' '+(x.unidad||''):'', x.costo?money(x.costo):''].filter(Boolean).join(' · ')
+      : Object.keys(x).filter(k=>k!=='actualizado').slice(0,5).map(campoEtiqueta).join(', ');
+    return `<button class="reg-item" onclick="abrirEditor('${ED.col}','${esc(id)}')"><span><b>${esc(bitNombreDoc(ED.col,id,x))}</b><small>${esc(sub)}</small></span><i>✏️</i></button>`;
+  }).join('') + (total>ED.limite ? `<button class="btn-soft w-full mt-2" onclick="ED.limite+=60;regPintar()">Ver más (${total-ED.limite})</button>` : '')
+  : vacio('🔎','No hay registros', q ? 'Nada coincide con la búsqueda.' : 'Esta sección aún no tiene nada guardado.', '', '');
+};
+
+// Formulario que se arma solo a partir de los datos del registro
+const ED_F = {col:'', id:'', orig:null, obj:null, paths:[]};
+const edEsFecha = v => typeof v==='string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+function edLeer(path){ return path.reduce((o,k)=>o==null?o:o[k], ED_F.obj); }
+function edPoner(path, v){ const p = path.slice(0,-1).reduce((o,k)=>o[k], ED_F.obj); p[path[path.length-1]] = v; }
+function edQuitar(path){ const p = path.slice(0,-1).reduce((o,k)=>o[k], ED_F.obj); const k = path[path.length-1]; if(Array.isArray(p)) p.splice(k,1); else delete p[k]; }
+const edP = path => ED_F.paths.push(path)-1; // los caminos van por número: así un nombre con apóstrofo no rompe el botón
+function edCampo(k, v, path, quitable){
+  const lab = typeof k==='number' ? '' : `<span class="ed-l">${esc(campoEtiqueta(k))}${quitable?` <button type="button" class="ed-x" onclick="edQuitarCampo(${edP(path)})" aria-label="Quitar campo">✕</button>`:''}</span>`;
+  if(v && typeof v==='object' && Array.isArray(v)){
+    const deObj = v.some(x=>x && typeof x==='object');
+    return `<div class="ed-grupo">${lab}${v.map((x,i)=>`<div class="ed-elem"><div class="ed-elem-h"><small>${deObj?'#'+(i+1):''}</small><button type="button" class="ed-x" onclick="edQuitarCampo(${edP([...path,i])})">Quitar</button></div>${
+        x && typeof x==='object' ? Object.keys(x).map(kk=>edCampo(kk, x[kk], [...path,i,kk], false)).join('') : edCampo(i, x, [...path,i], false)}</div>`).join('')}
+      <button type="button" class="btn-soft ed-add" onclick="edAgregarElem(${edP(path)})">+ Agregar ${deObj?'otro':'elemento'}</button></div>`;
+  }
+  if(v && typeof v==='object'){
+    return `<div class="ed-grupo">${lab}${Object.keys(v).map(kk=>edCampo(kk, v[kk], [...path,kk], true)).join('')}
+      <button type="button" class="btn-soft ed-add" onclick="edAgregarCampo(${edP(path)})">+ Agregar campo</button></div>`;
+  }
+  const p = edP(path);
+  let inp;
+  if(typeof v==='boolean') inp = `<select onchange="edCambio(${p},this.value==='1','bool')"><option value="1" ${v?'selected':''}>Sí</option><option value="0" ${!v?'selected':''}>No</option></select>`;
+  else if(typeof v==='number') inp = `<input type="text" inputmode="decimal" value="${esc(v)}" oninput="edCambio(${p},this.value,'num')">`;
+  else if(edEsFecha(v)) inp = `<input type="date" value="${esc(v)}" oninput="edCambio(${p},this.value,'txt')">`;
+  else if(typeof v==='string' && v.length>60) inp = `<textarea rows="3" oninput="edCambio(${p},this.value,'txt')">${esc(v)}</textarea>`;
+  else inp = `<input type="text" value="${esc(v==null?'':v)}" oninput="edCambio(${p},this.value,'${v==null?'nulo':'txt'}')">`;
+  return `<label class="ed-campo">${lab}${inp}</label>`;
+}
+window.edCambio = (p, val, tipo)=>{
+  const path = ED_F.paths[p];
+  if(tipo==='num'){ const s = String(val).replace(',', '.').trim(); val = s==='' ? 0 : (isNaN(Number(s)) ? edLeer(path) : Number(s)); }
+  if(tipo==='nulo' && val==='') val = null;
+  edPoner(path, val);
+};
+window.edQuitarCampo = p=>{ edQuitar(ED_F.paths[p]); edPintarForm(); };
+function edVacio(x){ if(Array.isArray(x)) return []; if(x && typeof x==='object'){ const o={}; Object.keys(x).forEach(k=>o[k]=edVacio(x[k])); return o; } return typeof x==='number' ? 0 : typeof x==='boolean' ? false : ''; }
+window.edAgregarElem = p=>{ const path = ED_F.paths[p]; const arr = edLeer(path); arr.push(arr.length ? edVacio(arr[arr.length-1]) : ''); edPintarForm(); };
+window.edAgregarCampo = p=>{
+  const path = p===-1 ? [] : ED_F.paths[p]; const o = path.length ? edLeer(path) : ED_F.obj;
+  const k = (prompt('Nombre del campo nuevo:')||'').trim(); if(!k) return;
+  if(k in o){ toast('Ese campo ya existe.', {tipo:'warn'}); return; }
+  o[k] = ''; edPintarForm();
+};
+function edPintarForm(){
+  const el = document.getElementById('edForm'); if(!el) return;
+  const sc = el.closest('.qsheet'), top = sc ? sc.scrollTop : 0;
+  const o = ED_F.obj; ED_F.paths = [];
+  el.innerHTML = Object.keys(o).filter(k=>k!=='actualizado').map(k=>edCampo(k, o[k], [k], false)).join('')
+    + `<button type="button" class="btn-soft ed-add" onclick="edAgregarCampo(-1)">+ Agregar campo</button>`;
+  if(sc) sc.scrollTop = top;
+}
+window.abrirEditor = async (col, id)=>{
+  document.getElementById('bitOverlay')?.remove();
+  let d = (ED.datos[col]||[]).find(x=>x.id===id);
+  if(!d){ d = (await colGet(col)).find(x=>x.id===id); }
+  if(!d){ toast('Ese registro ya no existe (quizá se borró o se deshizo).', {tipo:'warn'}); return; }
+  const {id:_, ...x} = d;
+  ED_F.col = col; ED_F.id = id; ED_F.orig = bitClon(x); ED_F.obj = bitClon(x);
+  document.getElementById('edOverlay')?.remove();
+  const ov = document.createElement('div'); ov.className='qover'; ov.id='edOverlay';
+  ov.onclick = e=>{ if(e.target===ov) edCerrar(); };
+  ov.innerHTML = `<div class="qsheet ed-sheet"><div class="flex justify-between items-center gap-2"><h3>Editar ${esc((COL_NOMBRE[col]||col).toLowerCase())}</h3><button class="qchip" onclick="edCerrar()" aria-label="Cerrar">✕</button></div>
+    <p class="text-sm mb-1"><b>${esc(bitNombreDoc(col,id,x))}</b></p>
+    ${col==='config'?'<p class="text-xs mb-2" style="color:var(--danger)">Ajuste interno de la app: cámbialo solo si sabes qué hace.</p>':''}
+    <div id="edForm"></div>
+    <div class="qfoot"><button class="btn-soft ed-del" onclick="edBorrar()">Borrar</button><button class="btn-primary" onclick="edGuardar()">Guardar cambios</button></div></div>`;
+  document.body.appendChild(ov);
+  edPintarForm();
+};
+window.edCerrar = async ()=>{
+  if(JSON.stringify(ED_F.obj)!==JSON.stringify(ED_F.orig) && !(await bitConfirmar('¿Salir sin guardar?', '<p>Hiciste cambios en este registro que no se han guardado.</p>', 'Salir sin guardar', 'Seguir editando'))) return;
+  document.getElementById('edOverlay')?.remove();
+};
+async function edTrasCambio(){
+  document.getElementById('edOverlay')?.remove();
+  if(ED.datos[ED_F.col]) ED.datos[ED_F.col] = await colGet(ED_F.col);
+  if(window._vistaActual==='registros') regPintar(); else rePintar();
+  refreshHub().catch(()=>{});
+}
+window.edGuardar = async ()=>{
+  const {col, id, orig, obj} = ED_F;
+  if(JSON.stringify(obj)===JSON.stringify(orig)){ document.getElementById('edOverlay')?.remove(); toast('No cambiaste nada.', {tipo:'info'}); return; }
+  const dif = bitDiferencias(orig, obj);
+  bitEtiqueta((COL_NOMBRE[col]||col)+' '+bitGen(col,'editad')+': '+bitNombreDoc(col,id,obj));
+  try{
+    await docSet(col, id, bitClon(obj));
+    toast('Guardado'+(dif.length?': '+dif.slice(0,2).join(' · '):'')+'.', {tipo:'ok', accion:{txt:'Deshacer', fn:()=>bitDeshacerUltimoDe(col,id)}});
+    await edTrasCambio();
+  }catch(e){}
+};
+window.edBorrar = async ()=>{
+  const {col, id, orig} = ED_F;
+  const ok = await bitConfirmar('¿Borrar este registro?', `<p><b>${esc(bitNombreDoc(col,id,orig))}</b></p><p class="mt-1">Si te equivocas, lo recuperas con ↶ Deshacer.</p>`, 'Borrar', 'Cancelar');
+  if(!ok) return;
+  bitEtiqueta((COL_NOMBRE[col]||col)+' '+bitGen(col,'borrad')+': '+bitNombreDoc(col,id,orig));
+  try{
+    await docDelete(col, id, {silencioso:true});
+    // Si venía del historial precargado, que no se vuelva a ofrecer "cargar historial"
+    const inicial = (col==='ventas' && VENTAS_INICIALES.some(v=>v.id===id)) || (col==='producciones' && PRODUCCIONES_INICIALES.some(p=>p.id===id));
+    if(inicial){
+      const cfg = (await colGet('config')).find(x=>x.id==='registrosBorrados') || {};
+      const lista = Array.from(new Set([...(cfg[col]||[]), id]));
+      const {id:_, ...resto} = cfg;
+      await docSet('config', 'registrosBorrados', {...resto, [col]:lista});
+      borradosAplicar({[col]:lista});
+    }
+    toast('Borrado: '+bitNombreDoc(col,id,orig)+'.', {tipo:'info', accion:{txt:'Deshacer', fn:()=>bitDeshacerUltimoDe(col,id)}});
+    await edTrasCambio();
+  }catch(e){}
+};
+window.bitDeshacerUltimoDe = async (col,id)=>{
+  await bitCargar();
+  const g = BIT.lista.find(x=>!x.deshecho && (x.cambios||[]).some(c=>c.col===col && c.id===id));
+  if(g) bitDeshacer(g.id);
+};
+// Registros precargados (historial del Excel) que borraste: no se vuelven a ofrecer para cargar
+let PROD_BORRADAS = new Set();
+function borradosAplicar(cfg){ (cfg.ventas||[]).forEach(id=>VENTAS_OMITIDAS.add(id)); (cfg.producciones||[]).forEach(id=>PROD_BORRADAS.add(id)); }
+let _borradosCargados = null;
+function borradosCargar(){
+  if(!_borradosCargados) _borradosCargados = colGet('config').then(cfg=>{ const b = cfg.find(x=>x.id==='registrosBorrados'); if(b) borradosAplicar(b); }).catch(()=>{ _borradosCargados = null; });
+  return _borradosCargados;
+}
+
 
 // ---- CURSOS Y EVENTOS ----
 const AGENDA_TIPOS = ['certificado','curso','evento'];
@@ -1982,6 +2491,7 @@ RENDERERS.ventas = async function(){
   window.ventasRecargar = ()=>renderVentasList();
 
   async function renderVentasList(){
+    await borradosCargar();
     const todas = (await colGet('ventas')).sort((a,b)=> (b.fecha||'').localeCompare(a.fecha||''));
     window._ventasCache = todas;
     // botón de carga del historial
@@ -2009,7 +2519,7 @@ RENDERERS.ventas = async function(){
         <td><button class="text-xs" onclick="toggleVenta('${v.id}')" title="Detalle">${abierta?'▾':'▸'}</button></td>
         <td>${esc(v.fecha||'')}</td><td>${esc(v.cliente||'')}</td><td>${TIPO_LABEL[v.tipo]||esc(v.tipo||'')}</td><td>${esc(v.estado==='pendiente' && v.pagado ? 'venta' : (v.estado||''))}</td><td>${esc(v.metodoPago||'')}</td>
         <td>${resumen}</td><td>${d==null?'—':d+' d'}</td><td>${money(v.monto)}</td><td>${esc(v.comentario||'')}</td>
-        <td class="whitespace-nowrap">${v.pagado ? `<button class="text-xs" onclick="editarVenta('${v.id}')">editar</button>` : `<button class="text-xs btn-soft px-2 py-1" onclick="marcarPagado('${v.id}')">Pagado</button>`}</td></tr>`;
+        <td class="whitespace-nowrap">${v.pagado ? `<button class="text-xs" onclick="editarVenta('${v.id}')">editar</button>` : `<button class="text-xs btn-soft px-2 py-1" onclick="marcarPagado('${v.id}')">Pagado</button>`} <button class="text-xs" style="color:var(--accent)" onclick="abrirEditor('ventas','${v.id}')" title="Corregir cualquier dato de esta venta">✏️ editar todo</button></td></tr>`;
       if(abierta){
         const itemsEd = its.length? its : [];
         h += `<tr><td></td><td colspan="10" style="background:var(--card-bg)">
@@ -2515,9 +3025,10 @@ window.entCompartir = async()=>{
 
 // ---- PRODUCCIONES ----
 RENDERERS.producciones = async function(){
+  await borradosCargar();
   const producciones = (await colGet('producciones')).sort((a,b)=>(b.semana||'').localeCompare(a.semana||''));
   const ids = new Set(producciones.map(p=>p.id));
-  const faltan = PRODUCCIONES_INICIALES.filter(x=>!ids.has(x.id)).length;
+  const faltan = PRODUCCIONES_INICIALES.filter(x=>!ids.has(x.id) && !PROD_BORRADAS.has(x.id)).length;
   $view.innerHTML = `<h2 class="text-lg font-bold mb-3">Producciones por semana</h2>
     ${faltan>0 ? `<div class="card p-3 mb-3 flex items-center justify-between gap-3 flex-wrap"><p class="text-sm">Historial por cargar: <b>${faltan}</b> semanas.</p><button class="btn-primary" onclick="cargarProduccionesIniciales()">Cargar historial de producciones</button></div>` : ''}
     <div class="space-y-3">${producciones.map((p,ix)=>{
@@ -2533,12 +3044,13 @@ RENDERERS.producciones = async function(){
         <tbody>${Object.entries(porCli).map(([c,m])=>`<tr><td>${esc(c)}</td><td>${Object.entries(m).map(([k,v])=>esc(k)+' ×'+v).join(', ')}</td><td>${Object.values(m).reduce((a,b)=>a+b,0)}</td></tr>`).join('')}</tbody></table></div>
         <p class="text-xs mt-1" style="color:var(--text-soft)">Total: ${Object.entries(tot).map(([k,v])=>`${esc(k)}: ${v}`).join(' · ')}</p>
         <button class="btn-soft px-3 py-1.5 text-xs mt-2" onclick="entVerSemana('${p.id}')">🚚 Ver lista de entregas</button>
+        <button class="btn-soft px-3 py-1.5 text-xs mt-2" onclick="abrirEditor('producciones','${p.id}')">✏️ Editar esta producción</button>
       </details>`;
     }).join('') || vacio('📦','Aún no hay producciones','Planea cuántas piezas hornear en Simulación y guárdala; aquí verás el historial semanal.','Planear producción',"go('simulacion')")}</div>`;
 };
 window.cargarProduccionesIniciales = async()=>{
   const act = await colGet('producciones'); const ids = new Set(act.map(p=>p.id));
-  const nuevos = PRODUCCIONES_INICIALES.filter(x=>!ids.has(x.id));
+  const nuevos = PRODUCCIONES_INICIALES.filter(x=>!ids.has(x.id) && !PROD_BORRADAS.has(x.id));
   if(nuevos.length && await cargarLote('producciones', nuevos)) alert('Listo: se cargaron '+nuevos.length+' semanas.');
   RENDERERS.producciones();
 };
