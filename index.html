@@ -427,6 +427,9 @@
   .simx-tray span{ width:18px; height:11px; border-radius:3px; border:1px solid var(--accent); }
   .simx-tray span.f{ background:var(--accent); }
   .simx-tray span.p{ background:linear-gradient(90deg, var(--accent) var(--p), transparent var(--p)); }
+  .simx-ver{ width:100%; min-height:44px; margin:-.2rem 0 .6rem; border:1px dashed var(--accent); color:var(--accent); background:transparent; border-radius:.7rem; font-weight:600; font-size:.88rem; }
+  .simx-edit{ display:flex; align-items:center; justify-content:space-between; gap:.6rem; margin:-.2rem 0 .6rem; padding:.5rem .75rem; border-radius:.7rem; background:color-mix(in srgb, var(--accent) 12%, transparent); font-size:.82rem; }
+  .simx-edit button{ min-height:40px; flex:none; }
   .simx-scroll{ overflow:auto; max-height:70vh; border:1px solid var(--border-c); border-radius:.7rem; background:var(--card-bg); -webkit-overflow-scrolling:touch; }
   table.simx{ border-collapse:separate; border-spacing:0; font-size:.82rem; min-width:100%; }
   table.simx th, table.simx td{ border-bottom:1px solid var(--border-c); padding:0; white-space:nowrap; text-transform:none; letter-spacing:normal; box-sizing:border-box; }
@@ -1378,7 +1381,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '13dic-e';
+const APP_VERSION = '13dic-f';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -2699,7 +2702,7 @@ const isPH = n=>String(n).startsWith(SIM_PH);
 const SIM_ORDER=['Brownie Clasico','Brownie Oreo','Brownie Ferrero','Brownie M&M','Brownie de Limon','Brownie Kinder Bueno','Brookie','Brownie de Mazapan','Brownie de Muerto','Brownie Oreo Sin Lactosa','Brownie M&M Sin Lactosa','Cheescake Brownie','Brownie Smoars Sin Lactosa','Carrot Sandwich','Brookie Sin Lactosa','Brownie Reeses'];
 const SIM_ROWS_DEF=[['Venta propia','personal'],["Papeleria D'Colores",'puntoVenta'],['ITH','puntoVenta'],['Unison','puntoVenta'],['Carniceria','puntoVenta'],['Cafe Escondido','puntoVenta'],['Mini Brownie','puntoVenta'],['Papeleria Colosio','puntoVenta'],['Venta Estudiante','personal']];
 let simCols = []; let simRows = []; let simVals = {}; let simRowTipo = {}; let simSabores = []; let simClientes = []; let simFecha = '';
-let simCargadaId = ''; // id de la semana guardada que se cargó en la tabla (si se guarda esa misma semana, se reemplaza en vez de sumar)
+let simCargadaId = ''; let simCargadaDia = ''; // día guardado que se abrió para corregir (al guardar se reemplaza solo ese día) // id de la semana guardada que se cargó en la tabla (si se guarda esa misma semana, se reemplaza en vez de sumar)
 const simIdSemana = f => { const w = isoSemana(f); return 'prodS'+String(w.n).padStart(2,'0')+(w.y===2026?'':'_'+w.y); };
 const SIM_CATS = ['Mantequilla','Aceite','Sin lactosa','Brookie','Muerto','Mazapán','Cheesecake','Carrot Sandwich','Galleta'];
 function catDefault(s){
@@ -2724,8 +2727,8 @@ function lunesDe(fechaStr){
   const d = new Date(fechaStr+'T00:00:00'); const dn = d.getDay()||7; d.setDate(d.getDate()-(dn-1));
   return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 }
-function simGuardarBorrador(){ try{ localStorage.setItem('sim_draft_v2', JSON.stringify({simCols,simRows,simVals,simRowTipo,simFecha,simCargadaId})); }catch(e){} }
-function simCargarBorrador(){ try{ const d = JSON.parse(localStorage.getItem('sim_draft_v2')||'null'); if(d && Object.keys(d.simVals||{}).length){ simCols=d.simCols||[]; simRows=d.simRows||[]; simVals=d.simVals||{}; simRowTipo=d.simRowTipo||{}; simFecha=d.simFecha||''; simCargadaId=d.simCargadaId||''; } }catch(e){} }
+function simGuardarBorrador(){ try{ localStorage.setItem('sim_draft_v2', JSON.stringify({simCols,simRows,simVals,simRowTipo,simFecha,simCargadaId,simCargadaDia})); }catch(e){} }
+function simCargarBorrador(){ try{ const d = JSON.parse(localStorage.getItem('sim_draft_v2')||'null'); if(d && Object.keys(d.simVals||{}).length){ simCols=d.simCols||[]; simRows=d.simRows||[]; simVals=d.simVals||{}; simRowTipo=d.simRowTipo||{}; simFecha=d.simFecha||''; simCargadaId=d.simCargadaId||''; simCargadaDia=d.simCargadaDia||''; } }catch(e){} }
 const kc = (r,c)=>r+'\u0001'+c;
 function evalCelda(txt){
   const t = String(txt||'').replace(/^=/,'').replace(/,/g,'.').trim();
@@ -2790,8 +2793,7 @@ window.simPintarEtiqueta = ()=>{
   const id = simIdSemana(simFecha), w = isoSemana(simFecha);
   const previa = (window._simProd||[]).find(p=>p.id===id);
   const pz = previa ? (previa.items||[]).reduce((a,i)=>a+num(i.cantidad),0) : 0;
-  if(simCargadaId && simCargadaId===id) m.innerHTML = '✏️ Estás editando la semana '+w.n+' guardada: al guardar, <b>se reemplaza</b> con lo que ves en la tabla.';
-  else m.innerHTML = '';
+  m.innerHTML = '';   // v13dic-f: el aviso de corrección va en el resumen del día
 };
 // Deja la simulación como nueva: sabores y destinos de siempre, sin cantidades, fecha de hoy y sin semana cargada (v13dic-c)
 window.simPredeterminado = ()=>{
@@ -2801,7 +2803,7 @@ window.simPredeterminado = ()=>{
   simGuardarBorrador(); RENDERERS.simulacion();
   toast('La simulación quedó como nueva.', {tipo:'ok'});
 };
-window.simLimpiar = ()=>{ simVals={}; simCargadaId=''; simGuardarBorrador(); simPintarEtiqueta(); simRender(); };
+window.simLimpiar = ()=>{ simVals={}; simCargadaId=''; simCargadaDia=''; simGuardarBorrador(); simPintarEtiqueta(); simRender(); };
 window.simCargarSemana = (id)=>{
   const p = (window._simProd||[]).find(x=>x.id===id); if(!p) return;
   if((simCols.length||simRows.length) && !confirm('Esto reemplaza lo que hay en la tabla. ¿Continuar?')){ document.getElementById('sim_cargar').value=''; return; }
@@ -2811,7 +2813,7 @@ window.simCargarSemana = (id)=>{
     if(!simRows.includes(i.cliente)){ simRows.push(i.cliente); simRowTipo[i.cliente]=i.tipo||''; }
     simVals[kc(i.cliente,i.sabor)] = (simVals[kc(i.cliente,i.sabor)]||0)+num(i.cantidad);
   });
-  simFecha = p.semana || simFecha; simCargadaId = p.id; document.getElementById('sim_semana').value = simFecha; simPintarEtiqueta();
+  simFecha = p.semana || simFecha; simCargadaId = p.id; simCargadaDia = ''; document.getElementById('sim_semana').value = simFecha; simPintarEtiqueta();
   simGuardarBorrador(); simRender();
 };
 
@@ -2901,16 +2903,19 @@ function simCabRefrescar(T){
   const cab = document.getElementById('simCab'); if(!cab || !simFecha) return;
   const id = simIdSemana(simFecha), w = isoSemana(simFecha), lun = lunesDe(simFecha);
   const cargada = !!simCargadaId && simCargadaId===id;
-  const dias = [0,1,2,3,4,5,6].map(i=>{ const f = simMasDias(lun,i); const g = simGuardadoDe(f).reduce((a,x)=>a+num(x.cantidad),0); return {f, g, t: g + (f===simFecha && !cargada ? T.total : 0)}; });
+  const editDia = !!simCargadaDia && simCargadaDia===simFecha;
+  const dias = [0,1,2,3,4,5,6].map(i=>{ const f = simMasDias(lun,i); const g = simGuardadoDe(f).reduce((a,x)=>a+num(x.cantidad),0); return {f, g, t: f===simFecha && editDia ? T.total : g + (f===simFecha && !cargada ? T.total : 0)}; });
   const hoy = dias.find(d=>d.f===simFecha) || {g:0,t:0};
   const fin = simMasDias(lun,6), d0 = new Date(lun+'T00:00:00'), d6 = new Date(fin+'T00:00:00');
-  const tot = cargada ? T.total : hoy.t, ch = tot/24, n = Math.max(4, Math.ceil(ch));
+  const tot = (cargada || editDia) ? T.total : hoy.t, ch = tot/24, n = Math.max(4, Math.ceil(ch));
   const tray = Array.from({length:n},(_,i)=>{ const p = Math.min(1, Math.max(0, ch-i)); return p>=1 ? '<span class="f"></span>' : p>0 ? `<span class="p" style="--p:${Math.round(p*100)}%"></span>` : '<span></span>'; }).join('');
   const dd = new Date(simFecha+'T00:00:00'), nomDia = simDiaNombre(simFecha);
   cab.innerHTML = `<div class="simx-wk"><button onclick="simSemanaMover(-1)" aria-label="Semana anterior">‹</button><div><b>Semana ${w.n}</b><small>${d0.getDate()} ${SIM_MES[d0.getMonth()]} al ${d6.getDate()} ${SIM_MES[d6.getMonth()]}</small></div><button onclick="simSemanaMover(1)" aria-label="Semana siguiente">›</button></div>
     <div class="simx-days">${dias.map((d,i)=>`<button class="simx-day ${d.f===simFecha?'on':''} ${d.g?'ok':''}" onclick="simDia('${d.f}')"><i>${SIM_DC[i]}</i><b>${new Date(d.f+'T00:00:00').getDate()}</b><em>${d.t||''}</em></button>`).join('')}</div>
-    <div class="simx-sum"><div><small>${cargada ? 'Corrigiendo la semana '+w.n+' completa' : nomDia.charAt(0).toUpperCase()+nomDia.slice(1)+' '+dd.getDate()+' '+SIM_MES[dd.getMonth()]+' · ya guardado '+hoy.g+' + esta captura '+T.total}</small><b>${tot}</b> <span>pzs</span></div>
-      <div class="simx-ch"><small>${Math.round(ch*10)/10} charolas${tot%24 ? ' · faltan '+(24-tot%24)+' pzs' : ''}</small><div class="simx-tray">${tray}</div></div></div>`;
+    <div class="simx-sum"><div><small>${cargada ? 'Corrigiendo la semana '+w.n+' completa' : editDia ? 'Corrigiendo lo guardado del '+nomDia+' '+dd.getDate()+' '+SIM_MES[dd.getMonth()]+' (antes '+hoy.g+' pzs)' : nomDia.charAt(0).toUpperCase()+nomDia.slice(1)+' '+dd.getDate()+' '+SIM_MES[dd.getMonth()]+' · ya guardado '+hoy.g+' + esta captura '+T.total}</small><b>${tot}</b> <span>pzs</span></div>
+      <div class="simx-ch"><small>${Math.round(ch*10)/10} charolas${tot%24 ? ' · faltan '+(24-tot%24)+' pzs' : ''}</small><div class="simx-tray">${tray}</div></div></div>
+    ${cargada || editDia ? `<div class="simx-edit"><span>${cargada ? '✏️ La tabla tiene toda la semana: al guardar se reemplaza la semana.' : '✏️ La tabla tiene lo guardado de este día: al guardar se reemplaza solo este día.'}</span><button class="btn-soft" onclick="simCancelarCorreccion()">Cancelar</button></div>`
+      : hoy.g ? `<button class="simx-ver" onclick="simCargarDia()">✏️ Ver y corregir lo guardado del ${nomDia} (${hoy.g} pzs)</button>` : ''}`;
   const sem = document.getElementById('simSemana');
   if(sem){
     const p = (window._simProd||[]).find(x=>x.id===id);
@@ -2922,15 +2927,28 @@ function simCabRefrescar(T){
       <div class="simx-row" style="font-weight:700"><span>Total</span><span></span><small style="color:inherit">${totS} pzs</small></div></div>`;
   }
   const sv = document.getElementById('simSave');
-  if(sv) sv.textContent = cargada ? 'Guardar cambios de la semana '+w.n : (T.total ? 'Sumar '+T.total+' pzs al '+nomDia : 'Sumar al '+nomDia);
+  if(sv) sv.textContent = cargada ? 'Guardar cambios de la semana '+w.n : editDia ? 'Guardar cambios del '+nomDia : (T.total ? 'Sumar '+T.total+' pzs al '+nomDia : 'Sumar al '+nomDia);
 }
 window.simDia = f=>{
   if(!f) return;
+  if(simCargadaDia && simCargadaDia!==f){ simVals = {}; simCargadaDia = ''; }   // lo cargado de un día no se debe sumar a otro
   simFecha = f; if(simCargadaId && simIdSemana(f)!==simCargadaId) simCargadaId = '';
   const i = document.getElementById('sim_semana'); if(i) i.value = f;
   simGuardarBorrador(); simPintarEtiqueta(); simRender();
 };
 window.simSemanaMover = n=>simDia(simMasDias(simFecha, 7*n));
+window.simCargarDia = ()=>{
+  const its = simGuardadoDe(simFecha); if(!its.length) return;
+  if(Object.values(simVals).some(v=>num(v)>0) && !confirm('Lo que llevas en esta captura se reemplaza con lo guardado del '+simDiaNombre(simFecha)+'. ¿Continuar?')) return;
+  simVals = {}; simCargadaId = '';
+  its.forEach(i=>{
+    if(!simCols.includes(i.sabor)) simCols.push(i.sabor);
+    if(!simRows.includes(i.cliente)){ simRows.push(i.cliente); simRowTipo[i.cliente] = i.tipo||''; }
+    simVals[kc(i.cliente,i.sabor)] = num(simVals[kc(i.cliente,i.sabor)]) + num(i.cantidad);
+  });
+  simCargadaDia = simFecha; simGuardarBorrador(); simPintarEtiqueta(); simRender();
+};
+window.simCancelarCorreccion = ()=>{ simVals = {}; simCargadaDia = ''; simCargadaId = ''; const s = document.getElementById('sim_cargar'); if(s) s.value=''; simGuardarBorrador(); simPintarEtiqueta(); simRender(); };
 window.simCopiarAnterior = ()=>{
   const prev = simMasDias(simFecha, -1), its = simGuardadoDe(prev);
   if(!its.length){ toast('El '+simDiaNombre(prev)+' no tiene nada guardado.', {tipo:'info'}); return; }
@@ -3092,8 +3110,9 @@ window.simGuardar = async()=>{
     const cant = num(simVals[kc(r,c)]);
     if(cant>0) items.push({sabor:c, cliente:r, tipo:simRowTipo[r]||'', cantidad:cant});
   }));
-  if(!items.length){ alert('Agrega cantidades a la tabla primero.'); return; }
   const fecha = document.getElementById('sim_semana').value || simFecha;
+  const editDia = !!simCargadaDia && simCargadaDia===fecha;
+  if(!items.length && !editDia){ alert('Agrega cantidades a la tabla primero.'); return; }
   items.forEach(i=> i.fecha = fecha);   // día del registro: se agrupa por día en Producciones (v13dic-b)
   const lunes = lunesDe(fecha), w = isoSemana(fecha);
   const id = simIdSemana(fecha);
@@ -3102,7 +3121,12 @@ window.simGuardar = async()=>{
   const reemplazar = !!previa && simCargadaId===id;   // se cargó esta misma semana en la tabla: la tabla ya trae todo
   const nuevas = items.reduce((a,i)=>a+i.cantidad,0);
   let finales = items;
-  if(previa && !reemplazar){
+  const delDia = previa ? (previa.items||[]).filter(i=>i.fecha===fecha) : [];
+  if(editDia && previa){
+    // Corregir un día: lo de ese día se reemplaza con la tabla; los otros días quedan igual
+    if(!items.length && !confirm('La tabla está vacía: se borra todo lo guardado del '+simDiaNombre(fecha)+'. ¿Continuar?')) return;
+    finales = (previa.items||[]).filter(i=>i.fecha!==fecha).concat(items);
+  } else if(previa && !reemplazar){
     const antes = (previa.items||[]).reduce((a,i)=>a+num(i.cantidad),0);
     // Acumular: mismo destino + mismo sabor se suman; lo demás se agrega
     const m = new Map();
@@ -3126,16 +3150,16 @@ window.simGuardar = async()=>{
       (s.insumosUsados||[]).forEach(u=>{ consumo[u.insumoId]=(consumo[u.insumoId]||0)+signo*u.cantidad/(num(s.rinde)||1)*num(it.cantidad); });
     });
     // Al sumar, solo se descuenta del inventario lo nuevo; al reemplazar, la diferencia
-    acum(items, 1); if(reemplazar) acum(previa.items||[], -1);
+    acum(items, 1); if(reemplazar) acum(previa.items||[], -1); else if(editDia) acum(delDia, -1);
     for(const [insId, cant] of Object.entries(consumo)){
       const ins = insMap[insId]; if(!ins || !cant) continue;
       const d={...ins}; delete d.id;
       await docSet('insumos', insId, {...d, existencia: num(ins.existencia)-cant});
     }
     // v13dic-e: se queda en el mismo día, con los mismos sabores y destinos y la captura vacía
-    simVals = {}; simCargadaId = ''; simFecha = fecha; simGuardarBorrador();
+    simVals = {}; simCargadaId = ''; simCargadaDia = ''; simFecha = fecha; simGuardarBorrador();
     const dDia = finales.filter(i=>i.fecha===fecha).reduce((a,i)=>a+num(i.cantidad),0);
-    toast(reemplazar ? 'Semana '+w.n+' guardada ('+piezas+' pzs).' : 'Se sumaron '+nuevas+' pzs. El '+simDiaNombre(fecha)+' lleva '+dDia+' pzs (semana '+w.n+': '+piezas+').', {tipo:'ok', dur:6000, accion:{txt:'Ver producciones', fn:()=>go('producciones')}});
+    toast(editDia ? 'Listo: el '+simDiaNombre(fecha)+' quedó con '+nuevas+' pzs (semana '+w.n+': '+piezas+').' : reemplazar ? 'Semana '+w.n+' guardada ('+piezas+' pzs).' : 'Se sumaron '+nuevas+' pzs. El '+simDiaNombre(fecha)+' lleva '+dDia+' pzs (semana '+w.n+': '+piezas+').', {tipo:'ok', dur:6000, accion:{txt:'Ver producciones', fn:()=>go('producciones')}});
     if(window._vistaActual==='simulacion') RENDERERS.simulacion();
   }catch(e){}
 };
