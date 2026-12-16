@@ -1382,7 +1382,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '15dic-a';
+const APP_VERSION = '16dic-a';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -1476,8 +1476,49 @@ async function initFirebase(){
       DB = await initFirebase();
     }
   }catch(e){ console.error(e); document.getElementById('tbSync').className='tb-sync err'; $status.innerHTML = '<div class="conn-card"><b>No pude conectar con tu base de datos</b>'+(navigator.onLine?'Puede ser un problema temporal de Firebase':'Parece que no tienes internet')+'. Tus datos están a salvo en la nube; solo no se pueden ver ahora. <span style="color:var(--text-soft)">('+esc(e && e.code ? e.code : 'error')+')</span><br><button onclick="location.reload()">Reintentar</button></div>'; }
-  finally{ dbReadyResolve(); applyChartDefaults(); }
+  finally{ dbReadyResolve(); applyChartDefaults(); if(DB) programarPublico(3000); }
 })();
+
+// ================= Resumen público "Lo que viene" para el widget del iPhone (v16dic-a) =================
+// Guarda en publico/<PUBLICO_ID> los próximos 14 días: piezas y sabores por día (Simulación), eventos del calendario
+// y cuántos pedidos hay por día. SIN nombres de clientes ni montos: entregas y cobros salen solo como "Entrega" / "Cobro".
+// Para que el widget lo lea, Firestore necesita la regla: match /publico/{doc} { allow get: if true; }
+const PUBLICO_ID = 'proximo-6b1dd59ac569f5034f958a68';
+const PUBLICO_COLS = ['eventos','producciones','ventas'];
+const PUBLICO_TITULO_LIBRE = ['evento','curso','certificado','compra','produccion'];   // estos tipos conservan su título
+let _pubTimer = null;
+function programarPublico(ms=5000){ clearTimeout(_pubTimer); _pubTimer = setTimeout(()=>publicarProximo().catch(e=>console.error('Resumen público', e)), ms); }
+window.programarPublico = programarPublico;
+const _pubFecha = v => { if(!v) return ''; if(typeof v==='string') return v.slice(0,10); if(v.toDate) return ymd(v.toDate()); if(typeof v==='number') return ymd(new Date(v)); return ''; };
+const _pubMas = (f,n) => { const d = new Date(f+'T00:00:00'); d.setDate(d.getDate()+n); return ymd(d); };
+async function publicarProximo(){
+  if(!BIT.raw) return;
+  const [eventos, producciones, ventas] = await Promise.all(PUBLICO_COLS.map(c=>colGet(c)));
+  const hoy = ymd(new Date()), fin = _pubMas(hoy, 13), dias = {};
+  const dia = f => dias[f] = dias[f] || {f, pzs:0, sab:{}, ev:[], ped:0, pedPzs:0};
+  const enRango = f => f && f>=hoy && f<=fin;
+  producciones.forEach(p=>{
+    const base = _pubFecha(p.semana);
+    (p.items||[]).forEach(it=>{ const f = _pubFecha(it.fecha) || base; if(!enRango(f)) return; const d = dia(f), c = Number(it.cantidad)||0; d.pzs += c; if(it.sabor) d.sab[it.sabor] = (d.sab[it.sabor]||0)+c; });
+    Object.values(p.entregados||{}).forEach(f=>{ f = _pubFecha(f); if(enRango(f)) dia(f).ev.push({t:'entrega', titulo:'Entrega'}); });
+  });
+  eventos.forEach(e=>{
+    const f = _pubFecha(e.fecha); if(!enRango(f) || e.usado) return;
+    const libre = PUBLICO_TITULO_LIBRE.includes(e.tipo);
+    dia(f).ev.push({t:e.tipo||'otro', titulo: libre ? String(e.titulo||'').slice(0,60) : (EVENT_TYPES[e.tipo]||'Evento')});
+  });
+  ventas.forEach(v=>{
+    const f = _pubFecha(v.fecha); if(!enRango(f) || v.estado==='merma') return;
+    const d = dia(f); d.ped++;
+    d.pedPzs += (v.items||[]).reduce((s,it)=>s+(Number(it.cantidad)||0), 0) || Number(v.cantidad) || 0;
+  });
+  const lista = Object.values(dias).sort((a,b)=>a.f.localeCompare(b.f)).map(d=>({
+    f:d.f, pzs:d.pzs, sabores:Object.entries(d.sab).sort((a,b)=>b[1]-a[1]).slice(0,6), eventos:d.ev.slice(0,8), pedidos:d.ped, pedidosPzs:d.pedPzs }));
+  const json = JSON.stringify({v:1, at:new Date().toISOString(), desde:hoy, hasta:fin, dias:lista});
+  if(json === CACHE['publico/'+PUBLICO_ID+':json']) return;
+  await BIT.raw.set('publico', PUBLICO_ID, {json, at:new Date().toISOString()});
+  CACHE['publico/'+PUBLICO_ID+':json'] = json;
+}
 
 // ============ RENDERERS ============
 const RENDERERS = {};
@@ -1536,6 +1577,7 @@ function bitFusionar(a, b){ // como set(...,{merge:true}): mezcla mapas a fondo
 // Lo que pasa por el adaptador de la base: anota antes de escribir
 async function bitEscribir(col, id, data, opts){
   const R = BIT.raw;
+  if(PUBLICO_COLS.includes(col)) programarPublico();
   const g = bitGrupoActual(col);
   if(!g) return data===null ? R.del(col,id) : R.set(col,id,data,opts);
   let antes, conocido = true;
