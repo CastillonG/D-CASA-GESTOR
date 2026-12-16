@@ -930,6 +930,7 @@ function renderCalendar(){
       <div class="flex gap-1">
         <button class="btn-soft" style="padding:.2rem .65rem" onclick="calMove(-1)" aria-label="Mes anterior">‹</button>
         <button class="btn-soft" style="padding:.2rem .65rem" onclick="calGoToday()">Hoy</button>
+        <a class="btn-soft" style="padding:.2rem .65rem;text-decoration:none" href="widget.html" title="Vista compacta del calendario para el celular">Widget</a>
         <button class="btn-soft" style="padding:.2rem .65rem" onclick="calMove(1)" aria-label="Mes siguiente">›</button>
       </div>
     </div>
@@ -1381,7 +1382,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '13dic-f';
+const APP_VERSION = '15dic-a';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -4444,6 +4445,8 @@ window.interpretarVenta = interpretarVenta;
 // Arranque: el hub se pinta al final, cuando todo lo demás ya está definido
 pintarNav();
 renderHome();
+// Abrir una sección directo desde un enlace (ej. el widget del calendario: ./#simulacion)
+(function(){ const h = decodeURIComponent(location.hash.slice(1)); if(h && h!=='inicio' && RENDERERS[h]){ history.replaceState(null,'',location.pathname+location.search); go(h); } })();
 
 // Mantener el hub al día con lo que registren los demás (sin pisar lo que estás escribiendo)
 function refreshHubIfIdle(){
