@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#2e1a0c">
+<title>Calendario D'Casa</title>
+<link rel="manifest" href="widget.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Calendario">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --espresso:#2e1a0c; --gold:#e3b35a; --paper:#f4ecdb; --card:#fffcf5;
+    --text:#241206; --soft:#8a6a46; --line:#e3d5bd; --accent:#b9772f; --ok:#4f7a4a; --danger:#a8402f;
+    --serif:'Fraunces', Georgia, serif; --sans:'Inter', -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --paper:#180e04; --card:#241506; --text:#f3e7d2; --soft:#c7a378; --line:#4a3420; --accent:#d79a4c; }
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; background:var(--paper); color:var(--text); font-family:var(--sans); -webkit-tap-highlight-color:transparent; }
+  body{ padding:max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom)); }
+  button{ font:inherit; color:inherit; background:none; border:0; cursor:pointer; padding:0; }
+  .wrap{ max-width:440px; margin:0 auto; display:flex; flex-direction:column; gap:10px; }
+
+  /* Tarjeta principal (el "widget") */
+  .w{ background:var(--espresso); color:#f7ecd8; border-radius:22px; padding:16px 16px 14px; box-shadow:0 8px 24px rgba(46,26,12,.18); }
+  .w-top{ display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
+  .w-kick{ font-size:.7rem; letter-spacing:.08em; text-transform:uppercase; color:var(--gold); font-weight:600; display:flex; align-items:center; gap:6px; }
+  .live{ width:7px; height:7px; border-radius:50%; background:#7fbf6a; box-shadow:0 0 0 0 rgba(127,191,106,.6); animation:pulse 2s infinite; }
+  .live.off{ background:#b0a08a; animation:none; }
+  @keyframes pulse{ 0%{box-shadow:0 0 0 0 rgba(127,191,106,.55)} 70%{box-shadow:0 0 0 7px rgba(127,191,106,0)} 100%{box-shadow:0 0 0 0 rgba(127,191,106,0)} }
+  .w-day{ font-family:var(--serif); font-size:1.55rem; line-height:1.15; margin:4px 0 0; }
+  .w-big{ text-align:right; }
+  .w-big b{ display:block; font-family:var(--serif); font-size:2.1rem; line-height:1; color:var(--gold); }
+  .w-big span{ font-size:.7rem; color:#d9c4a3; }
+  .w-nav{ display:flex; align-items:center; justify-content:space-between; margin:14px 0 6px; }
+  .w-nav p{ margin:0; font-size:.78rem; color:#d9c4a3; }
+  .w-nav div{ display:flex; gap:4px; }
+  .w-nav button{ border:1px solid rgba(227,179,90,.35); border-radius:999px; padding:3px 10px; font-size:.78rem; color:#f7ecd8; }
+  .week{ display:grid; grid-template-columns:repeat(7,1fr); gap:4px; }
+  .d{ display:flex; flex-direction:column; align-items:center; gap:3px; padding:7px 0 6px; border-radius:12px; border:1px solid transparent; min-height:72px; }
+  .d i{ font-style:normal; font-size:.62rem; text-transform:uppercase; color:#cdb48f; letter-spacing:.04em; }
+  .d b{ font-size:1rem; font-weight:600; }
+  .d em{ font-style:normal; font-size:.66rem; font-weight:600; color:var(--gold); min-height:.8rem; }
+  .d .dots{ display:flex; gap:2px; height:5px; }
+  .d .dots s{ width:5px; height:5px; border-radius:50%; display:block; }
+  .d.today{ border-color:rgba(227,179,90,.7); }
+  .d.sel{ background:#f7ecd8; color:var(--espresso); }
+  .d.sel i{ color:#8a6a46; } .d.sel em{ color:#b9772f; }
+  .bar{ height:4px; border-radius:4px; background:rgba(255,255,255,.12); margin-top:12px; overflow:hidden; }
+  .bar span{ display:block; height:100%; background:var(--gold); border-radius:4px; }
+  .w-foot{ display:flex; justify-content:space-between; font-size:.7rem; color:#cdb48f; margin-top:6px; }
+
+  /* Detalle */
+  .card{ background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; }
+  .card h3{ margin:0 0 8px; font-family:var(--serif); font-weight:600; font-size:1.02rem; display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .card h3 small{ font-family:var(--sans); font-size:.72rem; font-weight:500; color:var(--soft); text-transform:none; }
+  .row{ display:flex; align-items:center; gap:9px; padding:7px 0; border-top:1px solid var(--line); font-size:.88rem; }
+  .row:first-of-type{ border-top:0; }
+  .row .dot{ width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+  .row .t{ flex:1; min-width:0; }
+  .row .t small{ display:block; color:var(--soft); font-size:.74rem; margin-top:1px; }
+  .row .n{ font-weight:600; font-variant-numeric:tabular-nums; }
+  .row .when{ font-size:.74rem; color:var(--soft); white-space:nowrap; }
+  .chips{ display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
+  .chip{ font-size:.75rem; border:1px solid var(--line); border-radius:999px; padding:3px 9px; }
+  .chip b{ color:var(--accent); }
+  .empty{ font-size:.82rem; color:var(--soft); margin:2px 0; }
+  .actions{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .btn{ display:block; text-align:center; text-decoration:none; border-radius:12px; padding:11px; font-size:.86rem; font-weight:600; border:1px solid var(--line); color:var(--text); background:var(--card); }
+  .btn.pri{ background:var(--espresso); color:#f7ecd8; border-color:var(--espresso); }
+  @media (prefers-color-scheme: dark){ .btn.pri{ background:var(--gold); color:#2e1a0c; border-color:var(--gold); } .w{ border:1px solid var(--line); } }
+  .msg{ font-size:.85rem; text-align:center; color:var(--soft); padding:18px 8px; }
+  .msg .btn{ margin:10px auto 0; max-width:240px; }
+  .hint{ font-size:.74rem; color:var(--soft); text-align:center; line-height:1.4; margin:2px 6px; }
+  .skel{ opacity:.5; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="w" id="w" aria-live="polite">
+    <div class="w-top">
+      <div>
+        <div class="w-kick"><span class="live off" id="live"></span><span id="liveTxt">Conectando…</span></div>
+        <p class="w-day" id="wDay">—</p>
+      </div>
+      <div class="w-big"><b id="wPzs">–</b><span id="wPzsLbl">pzs ese día</span></div>
+    </div>
+    <div class="w-nav">
+      <p id="wWeek">Semana</p>
+      <div>
+        <button onclick="mover(-7)" aria-label="Semana anterior">‹</button>
+        <button onclick="irHoy()">Hoy</button>
+        <button onclick="mover(7)" aria-label="Semana siguiente">›</button>
+      </div>
+    </div>
+    <div class="week" id="week"></div>
+    <div class="bar"><span id="bar" style="width:0"></span></div>
+    <div class="w-foot"><span id="wTot">Semana: – pzs</span><span id="wEv">– eventos</span></div>
+  </section>
+
+  <section class="card" id="detalle"><p class="msg skel">Cargando tu calendario…</p></section>
+  <section class="card" id="proximos" hidden></section>
+
+  <div class="actions">
+    <a class="btn pri" href="./">Abrir gestor</a>
+    <a class="btn" href="./#simulacion">Planear producción</a>
+  </div>
+  <p class="hint" id="hint">Para tenerlo como app: en el navegador toca Compartir → "Agregar a inicio" (iPhone) o ⋮ → "Agregar a pantalla principal" (Android).</p>
+</div>
+
+<script type="module">
+const firebaseConfig = {
+  apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
+  authDomain: "d-casa-gestor.firebaseapp.com",
+  projectId: "d-casa-gestor",
+  storageBucket: "d-casa-gestor.firebasestorage.app",
+  messagingSenderId: "915219392366",
+  appId: "1:915219392366:web:a6931eac84e7a1a236c37f"
+};
+// Mismos tipos y colores que el calendario del gestor
+const EVENT_TYPES = {entrega:'Entrega', produccion:'Producción', pago:'Cobro / pago', compra:'Compra', certificado:'Certificado', curso:'Curso / taller', evento:'Evento', otro:'Otro'};
+const EVENT_COLORS = {entrega:'#b9772f', produccion:'#e3b35a', pago:'#4f7a4a', compra:'#8f4a34', certificado:'#3f6b8a', curso:'#6b4f8a', evento:'#2f7d7a', otro:'#8a6a46'};
+const DC = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+const PZS_DIA = 96;   // capacidad de referencia: 2 tandas de 4 charolas
+
+const $ = id => document.getElementById(id);
+const pad2 = n => String(n).padStart(2,'0');
+const ymd = d => d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());
+const num = n => Number(n)||0;
+const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const masDias = (f,n) => { const d = new Date(f+'T00:00:00'); d.setDate(d.getDate()+n); return ymd(d); };
+const lunesDe = f => { const d = new Date(f+'T00:00:00'); return masDias(f, -((d.getDay()+6)%7)); };
+const fmt = (f,o) => new Date(f+'T00:00:00').toLocaleDateString('es-MX', o);
+const cap = s => s.charAt(0).toUpperCase()+s.slice(1);
+const isoSemana = f => { const d = new Date(f+'T00:00:00'); d.setDate(d.getDate()+3-((d.getDay()+6)%7)); const y = new Date(d.getFullYear(),0,4); return 1+Math.round(((d-y)/86400000-3+((y.getDay()+6)%7))/7); };
+const fechaDe = v => { if(!v) return ''; if(typeof v==='string') return v.slice(0,10); if(v.toDate) return ymd(v.toDate()); if(typeof v==='number') return ymd(new Date(v)); return ''; };
+
+let data = {eventos:[], producciones:[]};
+let sel = ymd(new Date());
+let listo = {eventos:false, producciones:false};
+
+// ---------- Datos: piezas por día (de Simulación) + eventos del calendario ----------
+function porDia(){
+  const prod = {};   // fecha -> {total, sabores:{}, destinos:{}}
+  const evs = {};    // fecha -> [eventos]
+  const add = (f, it) => {
+    const p = prod[f] = prod[f] || {total:0, sabores:{}, destinos:{}};
+    const c = num(it.cantidad); p.total += c;
+    if(it.sabor) p.sabores[it.sabor] = (p.sabores[it.sabor]||0) + c;
+    if(it.cliente) p.destinos[it.cliente] = (p.destinos[it.cliente]||0) + c;
+  };
+  data.producciones.forEach(p=>{
+    const base = fechaDe(p.semana);
+    (p.items||[]).forEach(it=>{ const f = fechaDe(it.fecha) || base; if(f) add(f, it); });
+    Object.entries(p.entregados||{}).forEach(([dest, f])=>{
+      f = fechaDe(f); if(!f) return;
+      (evs[f] = evs[f]||[]).push({tipo:'entrega', titulo:'Entregado: '+dest, auto:true});
+    });
+  });
+  data.eventos.forEach(e=>{ const f = fechaDe(e.fecha); if(f) (evs[f] = evs[f]||[]).push(e); });
+  return {prod, evs};
+}
+
+const charolas = n => { const c = Math.round(n/24*10)/10; return c+(c===1?' charola':' charolas'); };
+function pintar(){
+  const {prod, evs} = porDia();
+  const hoy = ymd(new Date()), lun = lunesDe(sel);
+  const dias = [0,1,2,3,4,5,6].map(i=>masDias(lun,i));
+  const P = f => (prod[f] && prod[f].total) || 0;
+
+  // Encabezado
+  $('wDay').textContent = sel===hoy ? 'Hoy, '+fmt(sel,{day:'numeric', month:'long'}) : cap(fmt(sel,{weekday:'long', day:'numeric', month:'short'}));
+  $('wPzs').textContent = P(sel);
+  $('wPzsLbl').textContent = P(sel)===1 ? 'pieza ese día' : 'piezas ese día';
+  const fin = dias[6];
+  $('wWeek').textContent = 'Semana '+isoSemana(lun)+' · '+fmt(lun,{day:'numeric', month:'short'})+' – '+fmt(fin,{day:'numeric', month:'short'});
+
+  // Tira de la semana
+  $('week').innerHTML = dias.map((f,i)=>{
+    const dots = (evs[f]||[]).slice(0,3).map(e=>`<s style="background:${EVENT_COLORS[e.tipo]||EVENT_COLORS.otro}"></s>`).join('');
+    return `<button class="d ${f===hoy?'today':''} ${f===sel?'sel':''}" onclick="elegir('${f}')" aria-label="${fmt(f,{weekday:'long', day:'numeric'})}: ${P(f)} piezas">
+      <i>${DC[i]}</i><b>${new Date(f+'T00:00:00').getDate()}</b><em>${P(f)||''}</em><span class="dots">${dots}</span></button>`;
+  }).join('');
+  const totS = dias.reduce((a,f)=>a+P(f),0);
+  const nEv = dias.reduce((a,f)=>a+(evs[f]||[]).length,0);
+  const diasHorno = dias.filter(f=>P(f)>0).length;
+  $('wTot').textContent = 'Semana: '+totS+' pzs'+(diasHorno?' en '+diasHorno+(diasHorno===1?' día':' días'):'');
+  $('wEv').textContent = nEv+(nEv===1?' evento':' eventos');
+  $('bar').style.width = Math.min(100, Math.round(P(sel)/PZS_DIA*100))+'%';
+
+  // Detalle del día elegido
+  const p = prod[sel], lista = evs[sel]||[];
+  let h = `<h3>${esc(cap(fmt(sel,{weekday:'long', day:'numeric', month:'long'})))}<small>${P(sel)? P(sel)+' pzs · '+charolas(P(sel)) : ''}</small></h3>`;
+  if(p){
+    const sab = Object.entries(p.sabores).sort((a,b)=>b[1]-a[1]);
+    const des = Object.entries(p.destinos).sort((a,b)=>b[1]-a[1]);
+    h += `<div class="chips">${sab.map(([s,c])=>`<span class="chip">${esc(s)} <b>${c}</b></span>`).join('')}</div>`;
+    if(des.length) h += `<p class="empty" style="margin-top:8px">Para: ${des.map(([d,c])=>esc(d)+' ('+c+')').join(', ')}</p>`;
+  }
+  h += lista.map(e=>`<div class="row"><span class="dot" style="background:${EVENT_COLORS[e.tipo]||EVENT_COLORS.otro}"></span>
+      <span class="t">${esc(e.titulo)}<small>${EVENT_TYPES[e.tipo]||''}${e.nota?': '+esc(e.nota):''}</small></span></div>`).join('');
+  if(!p && !lista.length) h += '<p class="empty">Sin horneado ni eventos este día.</p>';
+  $('detalle').innerHTML = h;
+
+  // Próximos 7 días (desde hoy)
+  const prox = [];
+  for(let i=0;i<7;i++){
+    const f = masDias(hoy,i);
+    if(P(f)) prox.push({f, tipo:'produccion', titulo:'Hornear '+P(f)+' pzs'});
+    (evs[f]||[]).forEach(e=>prox.push({f, tipo:e.tipo, titulo:e.titulo}));
+  }
+  const px = $('proximos'); px.hidden = false;
+  px.innerHTML = `<h3>Próximos 7 días<small>${prox.length? prox.length+(prox.length===1?' pendiente':' pendientes') : ''}</small></h3>` +
+    (prox.slice(0,8).map(x=>`<button class="row" style="width:100%;text-align:left" onclick="elegir('${x.f}')"><span class="dot" style="background:${EVENT_COLORS[x.tipo]||EVENT_COLORS.otro}"></span>
+      <span class="t">${esc(x.titulo)}</span><span class="when">${x.f===hoy?'Hoy':cap(fmt(x.f,{weekday:'short', day:'numeric'}))}</span></button>`).join('')
+     || '<p class="empty">Nada programado esta semana.</p>');
+}
+
+window.elegir = f => { sel = f; pintar(); };
+window.mover = n => { sel = masDias(sel, n); pintar(); };
+window.irHoy = () => { sel = ymd(new Date()); pintar(); };
+
+// Si se queda abierto, cambia de día solo a medianoche
+let ultimoHoy = ymd(new Date());
+setInterval(()=>{ const h = ymd(new Date()); if(h!==ultimoHoy){ if(sel===ultimoHoy) sel = h; ultimoHoy = h; pintar(); } }, 60000);
+
+function estado(ok, txt){ $('live').className = 'live'+(ok?'':' off'); $('liveTxt').textContent = txt; }
+
+// ---------- Conexión en vivo con Firestore (misma base y sesión que el gestor) ----------
+async function iniciar(){
+  const V = 'https://www.gstatic.com/firebasejs/10.12.2/';
+  const [{initializeApp}, A, F] = await Promise.all([import(V+'firebase-app.js'), import(V+'firebase-auth.js'), import(V+'firebase-firestore.js')]);
+  const app = initializeApp(firebaseConfig);
+  const auth = A.getAuth(app);
+  let fs;
+  try{ fs = F.initializeFirestore(app, {localCache: F.persistentLocalCache({tabManager: F.persistentMultipleTabManager()})}); }
+  catch(e){ fs = F.getFirestore(app); }
+  try{ await A.setPersistence(auth, A.browserLocalPersistence); }catch(e){}
+  try{ await A.getRedirectResult(auth); }catch(e){ console.error(e); }
+
+  A.onAuthStateChanged(auth, user=>{
+    if(!user){
+      estado(false, 'Sin sesión');
+      $('detalle').innerHTML = `<div class="msg">Entra con la misma cuenta de Google del gestor para ver tu calendario.<button class="btn pri" id="loginBtn">Entrar con Google</button></div>`;
+      $('loginBtn').onclick = async ()=>{
+        const prov = new A.GoogleAuthProvider(); prov.setCustomParameters({prompt:'select_account'});
+        try{ await A.signInWithPopup(auth, prov); }
+        catch(e){ try{ await A.signInWithRedirect(auth, prov); }catch(e2){ console.error(e2); } }
+      };
+      return;
+    }
+    const escuchar = col => F.onSnapshot(F.collection(fs, col), {includeMetadataChanges:true}, snap=>{
+      data[col] = snap.docs.map(d=>({id:d.id, ...d.data()}));
+      listo[col] = true;
+      if(listo.eventos && listo.producciones){
+        pintar();
+        estado(!snap.metadata.fromCache, snap.metadata.fromCache ? 'Sin conexión · guardado' : 'En vivo');
+      }
+    }, err=>{
+      console.error(err);
+      estado(false, err.code==='permission-denied' ? 'Sin permiso' : 'Error de conexión');
+      if(err.code==='permission-denied') $('detalle').innerHTML = `<p class="msg">La cuenta ${esc(user.email)} no tiene permiso para ver los datos.</p>`;
+    });
+    escuchar('eventos'); escuchar('producciones');
+  });
+}
+iniciar().catch(e=>{ console.error(e); estado(false, 'Sin conexión'); $('detalle').innerHTML = '<div class="msg">No pude conectar con tu base de datos.<button class="btn" onclick="location.reload()">Reintentar</button></div>'; });
+
+if(window.matchMedia('(display-mode: standalone)').matches || navigator.standalone) $('hint').hidden = true;
+pintar();
+if(!listo.eventos){ $('detalle').innerHTML = '<p class="msg skel">Cargando tu calendario…</p>'; $('proximos').hidden = true; }
+</script>
+</body>
+</html>

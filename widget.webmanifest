@@ -1,0 +1,15 @@
+{
+  "name": "Calendario D'Casa",
+  "short_name": "Calendario",
+  "description": "Widget del calendario de brownies: horneado por día y eventos, en vivo desde el gestor.",
+  "start_url": "./widget.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4ecdb",
+  "theme_color": "#2e1a0c",
+  "lang": "es-MX",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}
