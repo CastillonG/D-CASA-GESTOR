@@ -859,6 +859,98 @@ async function sembrarExcel1206(){
     return partes.length>0;
   }catch(e){ console.error('No se pudo aplicar la actualización del Excel (6 dic)', e); _excel1206 = false; return false; }
 }
+// 22 dic 2026: conciliación de ventas con el chat de cobros (Sheet "Bot memoria") y la pestaña VENTAS del Excel.
+// Lista maestra = estado más reciente de cada venta personal desde el 7 nov (ya igual en los dos Sheets) +
+// ventas de puntos de venta del Excel que faltaban. Se aplica sola una vez (config/seedConciliacion2212).
+// Columnas: [fecha, cliente, sabor, piezas, monto, estado, metodoPago, fechaPago, ids de la app que le corresponden]
+// (el 2º id en adelante es un duplicado que se borra: p. ej. las ventas "Sin nombre" del 3 dic que eran de Karla).
+const CONC2212_VENTAS = [["2026-11-07","David","Brookie sin lactosa",1,35,"pendiente","","",["nov2026_00"]],["2026-11-09","Zuemmy","Oreo sin lactosa",1,25,"pendiente","","",["nov2026_01"]],["2026-11-09","Pollo","Brookie sin lactosa",1,35,"venta","efectivo","2026-12-03",["nov2026_02"]],["2026-11-09","Diego","Kinder",1,40,"pendiente","","",["nov2026_03"]],["2026-11-09","Cons","Mazapán",1,35,"venta","transferencia","2026-12-11",["nov2026_04"]],["2026-11-09","Brooklyn","Kinder",1,40,"venta","transferencia","2026-11-09",["nov2026_05"]],["2026-11-09","Cons","Kinder",1,40,"venta","transferencia","2026-12-11",["nov2026_06"]],["2026-11-09","Edna","Brookie",1,35,"pendiente","","",["nov2026_07"]],["2026-11-09","Rafa","Brookie",1,35,"venta","efectivo","2026-12-04",["nov2026_08"]],["2026-11-10","Issac","Kinder",1,40,"venta","transferencia","2026-11-10",["nov2026_09"]],["2026-11-10","Fidel","Carrot cake",2,80,"venta","efectivo","2026-12-03",["nov2026_10"]],["2026-11-10","Palafox","Muerto",1,40,"pendiente","","",["nov2026_11"]],["2026-11-10","Fernanda","Brookie",1,40,"pendiente","","",["nov2026_12"]],["2026-11-10","Fernanda","Muerto",1,40,"pendiente","","",["nov2026_13"]],["2026-11-11","Daniel Arvizu","Brookie sin lactosa",1,35,"pendiente","","",["nov2026_14"]],["2026-11-12","Juanito","Muerto",1,40,"venta","transferencia","2026-11-12",["nov2026_15"]],["2026-11-12","Karla Roque","Muerto",1,40,"venta","efectivo","2026-11-20",["nov2026_16"]],["2026-11-12","Alan Quiros","Kinder",1,40,"venta","transferencia","2026-11-12",["nov2026_17"]],["2026-11-13","Brian","Brookie",1,40,"venta","transferencia","2026-11-13",["nov2026_18"]],["2026-11-13","Brian","Oreo",1,17,"venta","transferencia","2026-11-13",["nov2026_19"]],["2026-11-13","Christopher","Brookie",1,40,"venta","transferencia","2026-11-13",["nov2026_20"]],["2026-11-13","Javier","Brookie",2,80,"pendiente","","",["nov2026_21"]],["2026-11-13","Javier","Muerto",2,80,"pendiente","","",["nov2026_22"]],["2026-11-13","Javier","Zanahoria",1,0,"merma","","",["nov2026_23"]],["2026-11-17","Roger","Brookie",1,40,"venta","transferencia","2026-12-16",["nov2026_24"]],["2026-11-17","Issac","Kinder",1,40,"venta","transferencia","2026-12-02",["nov2026_25"]],["2026-11-19","Diego Velázquez","S'mores",1,35,"pendiente","","",["nov2026_26"]],["2026-11-19","Zuemmy","S'mores",1,35,"pendiente","","",["nov2026_27"]],["2026-11-19","Fernanda","Brookie",1,40,"pendiente","","",["nov2026_28"]],["2026-11-23","Rodrigo","S'mores",1,35,"venta","efectivo","2026-11-23",["nov2026_29"]],["2026-11-23","Roger","S'mores",1,35,"venta","transferencia","2026-11-23",["nov2026_30"]],["2026-11-24","Victor G","Ferrero",1,40,"venta","transferencia","2026-12-14",["nov2026_31"]],["2026-11-24","Roger","Oreo sin lactosa",1,25,"venta","transferencia","2026-12-16",["nov2026_32"]],["2026-11-25","Aldrin","Besito de nuez",1,35,"venta","efectivo","2026-12-01",["nov2026_33"]],["2026-11-25","Natalia","Besito de nuez",1,35,"pendiente","","",["nov2026_34"]],["2026-11-25","Rafa ramos","S'mores",1,35,"venta","efectivo","2026-12-04",["nov2026_35"]],["2026-11-26","Mario Murillo","Brookie",1,40,"venta","transferencia","2026-12-02",["nov2026_36"]],["2026-11-26","Victor G","Oreo",1,30,"venta","transferencia","2026-12-14",["nov2026_37"]],["2026-11-26","Victor G","Besito de nuez",1,35,"venta","transferencia","2026-12-14",["nov2026_38"]],["2026-11-26","Manuel Gil","Brookie",1,40,"venta","transferencia","2026-12-17",["nov2026_39"]],["2026-11-26","Manuel Gil","Besito de nuez",1,35,"pendiente","","",["nov2026_40"]],["2026-11-26","Rafa Ramos","S'mores",1,35,"venta","efectivo","2026-12-04",["nov2026_41"]],["2026-11-30","Victor Garcia","S'mores",1,35,"venta","transferencia","2026-12-14",["bot2026_00"]],["2026-11-30","Técnico 2000","Reese's",1,40,"venta","","2026-12-02",["bot2026_01"]],["2026-11-30","Abigail","Reese's",1,40,"venta","transferencia","2026-12-02",["bot2026_05"]],["2026-12-01","Daniel","Reese's",1,40,"pendiente","","",["bot2026_02"]],["2026-12-01","Roger","S'mores",1,35,"venta","transferencia","2026-12-16",["bot2026_03"]],["2026-12-01","Manuel","Oreo",1,30,"pendiente","","",["bot2026_04"]],["2026-12-02","Julián Thermal","Oreo",1,30,"venta","efectivo","2026-12-02",["bot2026_06"]],["2026-12-02","Julián Thermal","Ferrero",1,40,"venta","efectivo","2026-12-02",["bot2026_07"]],["2026-12-02","Julián Thermal","Oreo",1,35,"venta","efectivo","2026-12-02",["bot2026_08"]],["2026-12-02","Claudia","S'mores",1,35,"pendiente","","",["bot2026_09"]],["2026-12-02","Claudia","Kinder",1,40,"pendiente","","",["bot2026_10"]],["2026-12-02","Claudia","Ferrero",1,40,"pendiente","","",["bot2026_11"]],["2026-12-02","Claudia","Brookie",1,40,"pendiente","","",["bot2026_12"]],["2026-12-02","Roger","M&M",1,35,"venta","transferencia","2026-12-16",["bot2026_13"]],["2026-12-02","Issac","S'mores",1,35,"venta","transferencia","2026-12-02",["bot2026_14"]],["2026-12-02","Mario","Ferrero",1,40,"venta","transferencia","2026-12-02",["bot2026_15"]],["2026-12-02","Fidel","Oreo",1,35,"venta","efectivo","2026-12-03",["bot2026_16"]],["2026-12-03","Fidel","Besito de nuez",2,70,"pendiente","","",["bot2026_17"]],["2026-12-03","Fidel","Oreo",1,35,"pendiente","","",["bot2026_18"]],["2026-12-03","Víctor","Oreo",1,35,"pendiente","","",["bot2026_19"]],["2026-12-03","Pollo","Brookie",1,40,"venta","efectivo","2026-12-03",["bot2026_20"]],["2026-12-03","Sin nombre","Oreo",1,35,"pendiente","","",["bot2026_23"]],["2026-12-03","Karla","S'mores",1,35,"venta","transferencia","2026-12-03",["bot2026_26","bot2026_21"]],["2026-12-03","Karla","Brookie",1,40,"venta","transferencia","2026-12-03",["bot2026_27","bot2026_22"]],["2026-12-03","Karla","S'mores",1,40,"pendiente","","",["bot2026_28"]],["2026-12-03","Karla","Brookie",1,40,"venta","transferencia","2026-12-17",["bot2026_29"]],["2026-12-03","Pedro N","Brookie",1,40,"venta","transferencia","2026-12-10",["bot2026_24"]],["2026-12-04","Hooper","S'mores",1,35,"venta","transferencia","2026-12-10",["bot2026_25"]],["2026-12-04","Diego Velázquez","S'mores",1,40,"pendiente","","",["bot2026_30"]],["2026-12-07","Edna","Brookie",1,40,"pendiente","","",[]],["2026-12-07","Zuemmy","S'mores",1,40,"pendiente","","",[]],["2026-12-09","Victor Rises","Brookie",1,40,"pendiente","","",[]],["2026-12-09","Hooper","Reese's",1,40,"venta","transferencia","2026-12-10",[]],["2026-12-09","Hooper","Oreo",1,35,"venta","transferencia","2026-12-10",[]],["2026-12-10","Pedro Noguera","Besito de nuez",1,35,"venta","transferencia","2026-12-10",[]],["2026-12-10","Pedro Noguera","S'mores",2,80,"venta","transferencia","2026-12-10",[]],["2026-12-10","Pedro Noguera","Kinder",1,40,"venta","transferencia","2026-12-10",[]],["2026-12-10","Pedro Noguera","M&M",1,35,"venta","transferencia","2026-12-10",[]],["2026-12-10","Pedro Noguera","Brookie",1,40,"venta","transferencia","2026-12-10",[]],["2026-12-11","Víctor","Besito de nuez",1,35,"venta","transferencia","2026-12-14",[]],["2026-12-11","Hooper","Kinder",1,40,"pendiente","","",[]],["2026-12-11","Hooper","Besito de nuez",1,35,"pendiente","","",[]],["2026-12-11","Abigail","Reese's",1,40,"pendiente","","",[]],["2026-12-11","Rogelio","Kinder",1,40,"pendiente","","",[]],["2026-12-11","Issac","Kinder",1,40,"pendiente","","",[]],["2026-12-11","Sin nombre","S'mores",1,40,"pendiente","","",[]],["2026-12-14","Alejandro técnico","Oreo",2,70,"venta","efectivo","2026-12-14",[]],["2026-12-14","Alejandro técnico","M&M",1,35,"venta","efectivo","2026-12-14",[]],["2026-12-14","Diego Cons","Reese's",1,40,"pendiente","","",[]],["2026-12-15","Alejandro técnico","Reese's",1,40,"venta","transferencia","2026-12-15",[]],["2026-12-15","Luis Producción","Brookie",1,40,"venta","transferencia","2026-12-15",[]],["2026-12-15","Luis Producción","Ferrero",1,40,"venta","transferencia","2026-12-15",[]],["2026-12-16","Andres","Kinder",1,40,"venta","efectivo","2026-12-16",[]],["2026-12-16","Andres","Ferrero",1,40,"venta","efectivo","2026-12-16",[]],["2026-12-16","Andres","M&M",1,35,"venta","efectivo","2026-12-16",[]],["2026-12-17","Zuemmy","Kinder",1,40,"pendiente","","",[]],["2026-12-17","Lynn","Oreo",1,35,"pendiente","","",[]],["2026-12-17","Alicia","Oreo",2,70,"venta","efectivo","2026-12-17",[]],["2026-12-17","Alicia","M&M",2,70,"venta","efectivo","2026-12-17",[]],["2026-12-17","Miguel","Brookie",1,40,"venta","efectivo","2026-12-17",[]],["2026-12-18","Abigail","Ferrero",2,80,"pendiente","","",[]],["2026-12-20","Coque","Zanahoria",1,35,"venta","transferencia","2026-12-20",[]],["2026-12-21","Fidel","Zanahoria",3,105,"venta","transferencia","2026-12-21",[]],["2026-12-21","Edna","Zanahoria",1,35,"pendiente","","",[]]];
+const CONC2212_PDV = [[45,48,"Cafe sierra escondida",30,"efectivo",""],[50,51,"Cafe sierra escondida",150,"efectivo",""],[50,51,"Papelissima",210,"efectivo",""],[50,51,"Uava",140,"efectivo",""],[50,51,"Quick Meat",240,"efectivo",""],[50,51,"Papeleria D´Colores",440,"efectivo",""],[47,47,"Cafe sierra escondida",90,"transferencia",""],[47,47,"Papeleria D´Colores",100,"efectivo","Besitos de nuez"],[47,47,"Guova",130,"efectivo",""],[47,47,"Quick Meat",150,"efectivo",""],[48,48,"Papelisissima",240,"efectivo",""],[49,49,"Papeleria D´Colores",320,"efectivo",""]];
+const _lunesS2026 = w => { const d = new Date('2026-11-30T00:00:00'); d.setDate(d.getDate()+(w-49)*7); return ymd(d); };
+let _conc2212 = false, CONC2212_REPORTE = null;
+async function sembrarConciliacion2212(){
+  if(_conc2212) return false; _conc2212 = true;
+  const db = await ensureDB(); if(!db) return false;
+  try{
+    const config = await colGet('config');
+    if(config.some(d=>d.id==='seedConciliacion2212')) return false;
+    const borrados = new Set(((config.find(d=>d.id==='registrosBorrados')||{}).ventas)||[]);
+    const porId = new Map(hubData.ventas.map(v=>[v.id,v]));
+    const base = new Map(VENTAS_INICIALES.map(v=>[v.id,v]));
+    const usadas = new Set();
+    const sem = f => f ? isoSemana(String(f).slice(0,10)).n : '';
+    const pagada = v => v.estado==='venta' && !!v.pagado;
+    const st = {cobradas:0, aPendiente:0, nombres:0, nuevas:0, duplicadas:0, pdv:0};
+    const appMasNueva = [];
+    const guardar = async (id, cambio) => { await db.collection('ventas').doc(id).set(cambio, {merge:true}); Object.assign(porId.get(id), cambio); };
+    const reservadas = new Set(CONC2212_VENTAS.flatMap(r=>r[8]));           // ids que ya tienen su venta en la lista
+    const buscarManual = (cli, monto, semanas, tipo) => hubData.ventas.find(v=>!usadas.has(v.id) && !reservadas.has(v.id) && !/^hist\d/.test(v.id) && v.tipo===tipo &&
+      nkey(v.cliente)===nkey(cli) && Math.round(num(v.monto))===Math.round(monto) && [sem(v.fecha), v.semanaVenta, v.semanaProduccion].some(x=>semanas.includes(x)));
+    const dupsBorradas = [];
+    for(const [fecha, cliente, sabor, piezas, monto, estado, metodo, fPago, ids] of CONC2212_VENTAS){
+      if(ids.length && ids.every(id=>borrados.has(id))) continue;            // la borraste tú en la app: se respeta
+      let id = ids.find(i=>porId.has(i));
+      for(const dup of ids.filter(i=>i!==id && porId.has(i))){               // duplicados de la misma venta
+        await db.collection('ventas').doc(dup).delete(); porId.delete(dup);
+        hubData.ventas = hubData.ventas.filter(v=>v.id!==dup); VENTAS_OMITIDAS.add(dup); dupsBorradas.push(dup); st.duplicadas++;
+      }
+      if(!id){ const m = buscarManual(cliente, monto, [sem(fecha)], 'personal'); if(m) id = m.id; }
+      if(id){
+        usadas.add(id); const v = porId.get(id), b = base.get(id); const cambio = {};
+        const sinCambiosEnApp = b && (b.estado===v.estado) && (!!b.pagado===!!v.pagado);
+        if(estado==='venta' && !pagada(v)){ cambio.estado='venta'; cambio.pagado=true; if(metodo) cambio.metodoPago=metodo; if(fPago) cambio.fechaPago=fPago; st.cobradas++; }
+        else if(estado==='pendiente' && pagada(v)){
+          if(sinCambiosEnApp){ cambio.estado='pendiente'; cambio.pagado=false; cambio.metodoPago=''; st.aPendiente++; }
+          else appMasNueva.push(`${v.fecha} · ${v.cliente} · ${money(v.monto)}: en la app está pagada; en el chat y el Excel sigue pendiente`);
+        }else if(estado==='venta'){ if(!v.metodoPago && metodo) cambio.metodoPago=metodo; if(!v.fechaPago && fPago) cambio.fechaPago=fPago; }
+        if((!v.cliente || v.cliente==='Sin nombre') && cliente!=='Sin nombre'){ cambio.cliente=cliente; st.nombres++; }
+        if(Object.keys(cambio).length) await guardar(id, cambio);
+        continue;
+      }
+      const nid = 'conc2212_'+String(st.nuevas).padStart(3,'0')+'_'+nkey(cliente).slice(0,10);
+      const d = {fecha, fechaProduccion:lunesDe(fecha), semanaProduccion:sem(fecha), semanaVenta:sem(fecha), cliente, tipo:'personal', estado,
+        metodoPago:metodo, sabor:'', cantidad:0, monto, comentario:sabor+(piezas>1?' x'+piezas:''), items:[{sabor, piezas}],
+        pagado: estado!=='pendiente', historico:true};
+      if(fPago) d.fechaPago = fPago;
+      await db.collection('ventas').doc(nid).set(d); hubData.ventas.push({id:nid, ...d}); porId.set(nid, {id:nid, ...d}); usadas.add(nid); st.nuevas++;
+    }
+    for(const [sp, sv, cliente, monto, metodo, comentario] of CONC2212_PDV){
+      const ya = buscarManual(cliente, monto, [sp, sv], 'puntoVenta'); if(ya){ usadas.add(ya.id); continue; }
+      const nid = 'conc2212_pdv'+String(st.pdv).padStart(2,'0');
+      if(porId.has(nid) || borrados.has(nid)) continue;
+      const f = _lunesS2026(sv);
+      const d = {fecha:f, fechaProduccion:_lunesS2026(sp), semanaProduccion:sp, semanaVenta:sv, cliente, tipo:'puntoVenta', estado:'venta',
+        metodoPago:metodo, sabor:'', cantidad:0, monto, comentario, items:[], pagado:true, historico:true};
+      await db.collection('ventas').doc(nid).set(d); hubData.ventas.push({id:nid, ...d}); usadas.add(nid); st.pdv++;
+    }
+    // Ventas personales desde el 7 nov que solo están en la app (no vienen ni del chat ni del Excel)
+    hubData.ventas.filter(v=>!usadas.has(v.id) && !/^(xls2026_|xls1206_)/.test(v.id) && v.tipo==='personal' && String(v.fecha||'')>='2026-11-07' && v.estado!=='merma')
+      .forEach(v=>appMasNueva.push(`${v.fecha} · ${v.cliente||'Sin nombre'} · ${money(v.monto)} · ${v.comentario||v.sabor||''}: solo está en la app (${esPorCobrar(v)?'por cobrar':'pagada'})`));
+    if(dupsBorradas.length){                                                 // que "cargar historial" no las vuelva a ofrecer
+      const rb = config.find(d=>d.id==='registrosBorrados') || {}; const {id:_rb, ...resto} = rb;
+      await db.collection('config').doc('registrosBorrados').set({...resto, ventas:Array.from(new Set([...(rb.ventas||[]), ...dupsBorradas]))});
+    }
+    await db.collection('config').doc('seedConciliacion2212').set({fecha:new Date().toISOString(), ...st, appMasNueva});
+    CONC2212_REPORTE = appMasNueva;
+    const partes = [];
+    if(st.cobradas) partes.push(st.cobradas+' cobradas');
+    if(st.aPendiente) partes.push(st.aPendiente+' regresadas a pendiente');
+    if(st.nuevas+st.pdv) partes.push((st.nuevas+st.pdv)+' ventas nuevas');
+    if(st.duplicadas) partes.push(st.duplicadas+' duplicadas quitadas');
+    if(st.nombres) partes.push(st.nombres+' con nombre');
+    if(partes.length) toast('Ventas igualadas con el chat de cobros y el Excel: '+partes.join(', ')+'.', {tipo:'ok', dur:9000});
+    if(appMasNueva.length) setTimeout(conc2212Mostrar, 800);
+    return partes.length>0;
+  }catch(e){ console.error('No se pudo igualar las ventas (22 dic)', e); _conc2212 = false; return false; }
+}
+// Lo que la app tenía más nuevo que el chat y el Excel: se muestra para pasarlo a los dos Sheets
+async function conc2212Mostrar(){
+  const l = CONC2212_REPORTE || []; if(!l.length) return;
+  const txt = 'Ventas que la app tiene distinto al chat de cobros y al Excel:\n'+l.join('\n');
+  const ok = await bitConfirmar('La app tiene ventas que no están en el chat ni en el Excel',
+    `<p class="mb-2">Cópialas y pégaselas a Claude para pasarlas a los otros dos.</p><ul style="list-style:disc;padding-left:1.1rem">${l.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul>`, 'Copiar', 'Cerrar');
+  if(ok){ try{ await navigator.clipboard.writeText(txt); toast('Copiado.', {tipo:'ok'}); }catch(e){ prompt('Copia este texto:', txt); } }
+}
 let _certSembrado = false;
 async function sembrarCertificados(){
   if(_certSembrado) return false; _certSembrado = true;
@@ -888,6 +980,7 @@ async function refreshHub(){
   await sembrarVentasNov2026();
   await sembrarExcelDic2026();
   await sembrarExcel1206();
+  await sembrarConciliacion2212();
   if(!document.getElementById('hubKpis')) return; // el usuario ya navegó a otra sección
   renderHubKpis(); renderCalendar(); renderUpcoming(); renderAlerts();
 }
@@ -1382,7 +1475,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '16dic-a';
+const APP_VERSION = '22dic-a';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
