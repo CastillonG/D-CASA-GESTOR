@@ -951,6 +951,50 @@ async function conc2212Mostrar(){
     `<p class="mb-2">Cópialas y pégaselas a Claude para pasarlas a los otros dos.</p><ul style="list-style:disc;padding-left:1.1rem">${l.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul>`, 'Copiar', 'Cerrar');
   if(ok){ try{ await navigator.clipboard.writeText(txt); toast('Copiado.', {tipo:'ok'}); }catch(e){ prompt('Copia este texto:', txt); } }
 }
+// 27 dic 2026: producción de la semana 52 (21-27 dic) que Angel pasó en foto, con su redistribución:
+// 84 brownies = 48 chocolate (Brownie Clasico), 24 Brookie, 12 zanahoria. Se suma una sola vez a prodS52
+// (config/seedProdS52); si ya había algo en la semana 52, se suma por destino + sabor. Sin día: se le pone en Producciones.
+const PROD_S52 = [ // [destino, tipo, chocolate, brookie, zanahoria]
+  ["Papeleria D´Colores","puntoVenta",8,4,0], ["Sushi Mntcrl","puntoVenta",3,0,0],
+  ["Venta propia","personal",15,9,6],        // incluye lo de Javier (9 chocolate + 7 brookie) y lo sobrante
+  ["Rafa","personal",2,0,0], ["Roger","personal",4,2,2], ["Diego Velázquez","personal",4,0,0], ["Pollo","personal",2,6,0],
+  ["Arian","personal",4,2,0], ["Fidel","personal",4,0,4], ["Aislinn","personal",2,1,0]];
+let _prodS52 = false;
+async function sembrarProdS52(){
+  if(_prodS52) return false; _prodS52 = true;
+  const db = await ensureDB(); if(!db) return false;
+  try{
+    const config = await colGet('config');
+    if(config.some(d=>d.id==='seedProdS52')) return false;
+    const id = 'prodS52', previa = hubData.producciones.find(p=>p.id===id);
+    const items = [];
+    for(const [cliente, tipo, ch, bk, za] of PROD_S52)
+      [["Brownie Clasico",ch],["Brookie",bk],["Brownie de Zanahoria",za]].forEach(([sabor,c])=>{ if(c>0) items.push({sabor, cliente, tipo, cantidad:c}); });
+    const m = new Map(), k = i => kc(kc(i.cliente,i.sabor),i.fecha||'');
+    (previa?.items||[]).forEach(i=>m.set(k(i), {...i, cantidad:num(i.cantidad)}));
+    items.forEach(i=>{ const x=m.get(k(i)); if(x) x.cantidad += i.cantidad; else m.set(k(i), {...i}); });
+    const finales = [...m.values()];
+    const sm = Object.fromEntries((hubData.sabores||[]).map(s=>[s.nombre,s]));
+    const totales = {}, totalesTipo = {}; let piezas = 0;
+    finales.forEach(i=>{ const c=num(i.cantidad); totales[i.sabor]=(totales[i.sabor]||0)+c; const t=catDe(sm[i.sabor], i.sabor); totalesTipo[t]=(totalesTipo[t]||0)+c; piezas+=c; });
+    const base = previa ? (({id:_, ...r})=>r)(previa) : {};
+    const data = {...base, semana:'2026-12-21', semanaNum:52, items:finales, totales, totalesTipo, piezas};
+    await db.collection('producciones').doc(id).set(data);
+    if(previa) Object.assign(previa, data); else hubData.producciones.push({id, ...data});
+    // Igual que la Simulación: descuenta del inventario lo que se usó según las recetas
+    const consumo = {};
+    items.forEach(it=>{ const s=sm[it.sabor]; if(!s) return; (s.insumosUsados||[]).forEach(u=>{ consumo[u.insumoId]=(consumo[u.insumoId]||0)+u.cantidad/(num(s.rinde)||1)*it.cantidad; }); });
+    for(const [insId, cant] of Object.entries(consumo)){
+      const ins = hubData.insumos.find(i=>i.id===insId); if(!ins || !cant) continue;
+      const {id:_i, ...d} = ins; d.existencia = num(ins.existencia)-cant;
+      await db.collection('insumos').doc(insId).set(d); ins.existencia = d.existencia;
+    }
+    const nuevas = items.reduce((a,i)=>a+i.cantidad,0);
+    await db.collection('config').doc('seedProdS52').set({fecha:new Date().toISOString(), piezas:nuevas, semanaTotal:piezas});
+    toast('Se cargó la producción de la semana 52: '+nuevas+' brownies (48 chocolate, 24 brookie, 12 zanahoria).', {tipo:'ok', dur:9000, accion:{txt:'Ver producciones', fn:()=>go('producciones')}});
+    return true;
+  }catch(e){ console.error('No se pudo cargar la producción de la semana 52', e); _prodS52 = false; return false; }
+}
 let _certSembrado = false;
 async function sembrarCertificados(){
   if(_certSembrado) return false; _certSembrado = true;
@@ -981,6 +1025,7 @@ async function refreshHub(){
   await sembrarExcelDic2026();
   await sembrarExcel1206();
   await sembrarConciliacion2212();
+  await sembrarProdS52();
   if(!document.getElementById('hubKpis')) return; // el usuario ya navegó a otra sección
   renderHubKpis(); renderCalendar(); renderUpcoming(); renderAlerts();
 }
@@ -1475,7 +1520,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '22dic-a';
+const APP_VERSION = '27dic-a';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
