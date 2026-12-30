@@ -1520,7 +1520,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '27dic-a';
+const APP_VERSION = '30dic-a';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -1538,12 +1538,12 @@ async function initFirebase(){
   const app = initializeApp(firebaseConfig);
   const auth = A.getAuth(app);
   const fs = F.getFirestore(app);
-  window._fb = {A, auth};
+  window._fb = {A, auth, F, fs};
 
   try{ await A.setPersistence(auth, A.browserLocalPersistence); }catch(e){}
   // Si regresamos de un inicio de sesión por redirección, recoger el resultado
   let redirErr = null;
-  try{ const rr = await A.getRedirectResult(auth); if(rr){ const cr = A.GoogleAuthProvider.credentialFromResult(rr); if(cr && cr.accessToken){ gsGuardarToken(cr.accessToken); setTimeout(()=>{ pintarSheetsCard(); sheetsSync(true); }, 2500); } } }catch(e){ redirErr = e; console.error(e); }
+  try{ const rr = await A.getRedirectResult(auth); if(rr){ const cr = A.GoogleAuthProvider.credentialFromResult(rr); if(cr && cr.accessToken){ gsGuardarToken(cr.accessToken); setTimeout(()=>{ pintarSheetsCard(); sheetsSync(true); pintarEspejo(); espejoSync(true); }, 2500); } } }catch(e){ redirErr = e; console.error(e); }
   let user = await new Promise(res=>{ const un = A.onAuthStateChanged(auth, u=>{ un(); res(u); }); });
   if(!user){
     const MSG = {
@@ -1581,7 +1581,8 @@ async function initFirebase(){
     });
   }
   USER_EMAIL = user.email; document.getElementById('tbSync').className='tb-sync ok'; pintarConexion();
-  $status.innerHTML = 'Sesión: '+esc(user.email)+' · guardado en la nube · v'+APP_VERSION+' · <button id="logoutBtn" class="text-xs" style="text-decoration:underline">salir</button>';
+  $status.innerHTML = 'Sesión: '+esc(user.email)+' · guardado en la nube · v'+APP_VERSION+' · <button id="logoutBtn" class="text-xs" style="text-decoration:underline">salir</button><div id="espejoChip" class="text-xs" style="flex-basis:100%"></div>';
+  setTimeout(()=>{ pintarEspejo(); if(gsToken()) espejoSync(true); }, 2500);
   document.getElementById('logoutBtn').onclick = async ()=>{ await A.signOut(auth); location.reload(); };
 
   // Escrituras directas (sin anotar en el historial): las usa la bitácora para guardar y deshacer
@@ -2606,7 +2607,7 @@ window.sheetsReconectar = async()=>{
     const r = await A.signInWithPopup(auth, prov);
     const cr = A.GoogleAuthProvider.credentialFromResult(r);
     if(!cr || !cr.accessToken) throw new Error('sin token');
-    gsGuardarToken(cr.accessToken); await pintarSheetsCard(); await sheetsSync(false);
+    gsGuardarToken(cr.accessToken); pintarEspejo(); espejoSync(false); await pintarSheetsCard(); await sheetsSync(false);
   }catch(e){
     console.error(e);
     const code = e && e.code || '';
@@ -2725,6 +2726,282 @@ async function pintarSheetsCard(){
     <div class="flex gap-2">${ok? `<button class="btn-soft px-3 py-1.5 text-xs" onclick="sheetsSync(false)">Sincronizar ahora</button>` : `<button class="btn-primary px-3 py-1.5 text-xs" onclick="sheetsReconectar()">Conectar con Google</button>`}</div></div>`;
 }
 window.sheetsSync = sheetsSync;
+
+// ================= Espejo con Google Sheets: todo el gestor ⇄ hoja "D'Casa gestor: respaldo de datos" (v30dic-a) =================
+// Mientras el gestor está abierto y conectado con Google:
+//  - cada colección tiene su pestaña "⇄ …" en la hoja; lo que guardas aquí aparece allá en segundos,
+//  - lo que editas allá (agregar fila, cambiar celdas, casilla "borrar") se guarda aquí en la siguiente revisión (cada 2 min, o al volver a la pestaña),
+//  - si la misma fila cambió en los dos lados desde la última vez, gana el gestor.
+// Lee Firestore con escuchas en vivo (solo cuesta lo que cambia) y la hoja con UNA lectura por vuelta.
+const ESPEJO_ID = '1j4xLmOoI_hyGnZtLvc51YleKzVlL0iETUfmJG1PNbMk';
+const ESPEJO_COLS = [
+  {col:'ventas',       hoja:'⇄ Ventas',       orden:['fecha','fechaProduccion','cliente','tipo','estado','metodoPago','pagado','items','monto','comentario','semanaProduccion','semanaVenta']},
+  {col:'producciones', hoja:'⇄ Producciones', orden:['semanaNum','semana','items','entregados']},
+  {col:'insumos',      hoja:'⇄ Insumos',      orden:['nombre','unidad','existencia','cantidadPresentacion','costo','dondeCompra','link']},
+  {col:'sabores',      hoja:'⇄ Recetas',      orden:['nombre','tipo','rinde','items']},
+  {col:'eventos',      hoja:'⇄ Agenda',       orden:['fecha','titulo','tipo']},
+  {col:'clientes',     hoja:'⇄ Clientes',     orden:['nombre']},
+  {col:'cocineros',    hoja:'⇄ Horneadoras',  orden:['nombre']},
+  {col:'vendedores',   hoja:'⇄ Vendedores',   orden:['nombre']},
+  {col:'marketing',    hoja:'⇄ Marketing',    orden:['nombre','titulo','fecha']},
+  {col:'config',       hoja:'⇄ Ajustes',      orden:[]}
+];
+const ESPEJO_DETALLE = '⇄ Producción por pieza';
+const ESP_BORRAR = 'borrar', ESP_SYNC = '_sync (no tocar)';
+const ESP_MAX = 45000, ESP_GRANDE = '(muy grande para una celda: edítalo en el gestor)';
+const ESP = {docs:{}, listo:new Set(), escuchas:false, busy:false, timer:null, estado:'', ultima:0, pendiente:false, errores:0};
+
+async function gsEsp(path, opts={}){ // como gs() pero para la hoja espejo
+  const tok = gsToken(); if(!tok) throw new Error('AUTH');
+  const r = await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+ESPEJO_ID+path, {...opts, headers:{'Authorization':'Bearer '+tok, 'Content-Type':'application/json'}});
+  if(r.ok) return r.json();
+  let j = {}; try{ j = await r.json(); }catch(e){}
+  const msg = (j.error && j.error.message) || '';
+  if(r.status===401){ gsLimpiarToken(); throw new Error('AUTH'); }
+  if(r.status===403 && /has not been used|disabled|SERVICE_DISABLED/i.test(msg+JSON.stringify(j))) throw new Error('API');
+  if(r.status===403) throw new Error('PERM');
+  if(r.status===404) throw new Error('NOSHEET');
+  if(r.status===429) throw new Error('CUOTA');
+  throw new Error(msg||('HTTP '+r.status));
+}
+const espRango = (hoja, a) => "'"+hoja.replace(/'/g,"''")+"'!"+a;
+
+// ---- escuchas en vivo de Firestore (una por colección) ----
+function espejoEscuchar(){
+  if(ESP.escuchas || !window._fb || !window._fb.F || !window._fb.auth.currentUser) return;
+  ESP.escuchas = true;
+  const {F, fs} = window._fb;
+  ESPEJO_COLS.forEach(c=>{
+    ESP.docs[c.col] = ESP.docs[c.col] || {};
+    F.onSnapshot(F.collection(fs, c.col), snap=>{
+      const m = {}; snap.docs.forEach(d=>{ m[d.id] = d.data(); });
+      ESP.docs[c.col] = m; ESP.listo.add(c.col);
+      if(!snap.metadata.hasPendingWrites) espejoProgramar(4000);
+    }, err=>{ console.error('espejo', c.col, err); ESP.listo.add(c.col); });
+  });
+}
+function espejoProgramar(ms){
+  if(!gsToken()) return;
+  clearTimeout(ESP.timer); ESP.timer = setTimeout(()=>espejoSync(true), ms==null?4000:ms);
+}
+
+// ---- conversión documento <-> celdas ----
+function espTipos(campos, docs){
+  const t = {};
+  campos.forEach(k=>{
+    const vs = Object.values(docs).map(d=>d[k]).filter(v=>v!==undefined && v!==null && v!=='');
+    t[k] = !vs.length ? 'text' : vs.every(v=>typeof v==='number') ? 'number' : vs.every(v=>typeof v==='boolean') ? 'boolean' : vs.every(v=>typeof v==='object') ? 'json' : 'text';
+  });
+  return t;
+}
+const espItemsTexto = items => items.map(i=>{ const n = num(i.piezas!=null?i.piezas:i.cantidad); return (i.sabor||'')+(n?' x'+n:''); }).join('; ');
+function espItemsDeTexto(txt, orig){
+  const usados = new Set();
+  return String(txt).split(';').map(s=>s.trim()).filter(Boolean).map(s=>{
+    const m = s.match(/^(.*?)(?:\s*[x×]\s*(\d+))?$/i);
+    const sabor = (m[1]||s).trim(), piezas = m[2]?+m[2]:0;
+    const j = orig.findIndex((o,n)=>!usados.has(n) && String(o.sabor||'').trim().toLowerCase()===sabor.toLowerCase());
+    const prev = j>=0 ? (usados.add(j), orig[j]) : {};
+    return {...prev, sabor, piezas, fechaProduccion: prev.fechaProduccion||''};
+  });
+}
+function espCelda(cfg, k, v){
+  if(v===undefined || v===null) return '';
+  if(cfg.col==='ventas' && k==='items' && Array.isArray(v)) return espItemsTexto(v);
+  if(typeof v==='object'){ const s = JSON.stringify(v); return s.length>ESP_MAX ? ESP_GRANDE : s; }
+  if(typeof v==='string' && v.length>ESP_MAX) return ESP_GRANDE;
+  return v;
+}
+const espTxt = v => v===undefined || v===null ? '' : String(v).trim();
+function espHash(id, campos, vals){ // solo cuenta lo que tiene valor: una columna nueva vacía no cambia el hash
+  const par = []; campos.slice().sort().forEach(k=>{ const t = espTxt(vals[k]); if(t!=='' && t!=='false' && t!=='FALSE') par.push([k,t]); });
+  return hashStr(JSON.stringify([id, par]));
+}
+function espValsDoc(cfg, campos, d){ const o = {}; campos.forEach(k=>o[k] = espCelda(cfg, k, d[k])); return o; }
+const espSi = v => v===true || /^(true|verdadero|si|sí|x|1)$/i.test(espTxt(v));
+function espFilaADoc(cfg, campos, vals, base, tipos){
+  const data = {}, errores = [];
+  campos.forEach(k=>{
+    const v = vals[k], orig = base ? base[k] : undefined;
+    if(v===ESP_GRANDE){ if(orig!==undefined) data[k] = orig; return; }
+    const vacio = espTxt(v)==='';
+    if(vacio && orig===undefined) return;
+    if(orig!==undefined && espTxt(espCelda(cfg,k,orig))===espTxt(v)){ data[k] = orig; return; }
+    const tipo = orig!==undefined && orig!==null ? (typeof orig==='object' ? 'json' : typeof orig) : tipos[k];
+    if(cfg.col==='ventas' && k==='items'){ data[k] = espItemsDeTexto(v, Array.isArray(orig)?orig:[]); return; }
+    if(vacio){ data[k] = tipo==='number' ? 0 : tipo==='boolean' ? false : tipo==='json' ? (Array.isArray(orig)?[]:{}) : ''; return; }
+    if(tipo==='number'){ const n = typeof v==='number' ? v : Number(String(v).replace(/[$,\s]/g,'')); data[k] = isNaN(n) ? String(v) : n; return; }
+    if(tipo==='boolean'){ data[k] = espSi(v); return; }
+    if(tipo==='json'){ try{ data[k] = JSON.parse(String(v)); }catch(e){ if(orig!==undefined) data[k] = orig; errores.push(k); } return; }
+    if(typeof v==='string' && /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(v.trim())){ data[k] = fechaIso(v.trim()); return; }
+    data[k] = typeof v==='string' ? v : (typeof v==='number' && tipo!=='string' ? v : String(v));
+  });
+  return {data, errores};
+}
+
+// ---- una vuelta de sincronización ----
+async function espejoSync(silencioso){
+  if(ESP.busy){ ESP.pendiente = true; return; }
+  if(!gsToken()){ ESP.estado = ''; pintarEspejo(); if(!silencioso) sheetsReconectar(); return; }
+  espejoEscuchar();
+  if(ESPEJO_COLS.some(c=>!ESP.listo.has(c.col))){ espejoProgramar(1500); return; }
+  ESP.busy = true; ESP.estado = 'Sincronizando…'; pintarEspejo();
+  const cont = {subidas:0, nuevas:0, borradas:0, errores:0};
+  try{
+    const meta = await gsEsp('?fields=sheets.properties(sheetId,title)');
+    const ids = {}; (meta.sheets||[]).forEach(s=>ids[s.properties.title] = s.properties.sheetId);
+    const faltan = ESPEJO_COLS.map(c=>c.hoja).concat([ESPEJO_DETALLE]).filter(h=>ids[h]===undefined);
+    if(faltan.length){
+      const r = await gsEsp(':batchUpdate', {method:'POST', body:JSON.stringify({requests:faltan.map(h=>({addSheet:{properties:{title:h, gridProperties:{frozenRowCount:1}}}}))})});
+      (r.replies||[]).forEach(x=>{ const p = x.addSheet.properties; ids[p.title] = p.sheetId; });
+    }
+    const q = ESPEJO_COLS.map(c=>'ranges='+encodeURIComponent(espRango(c.hoja,'A1:ZZ'))).join('&');
+    const leido = await gsEsp('/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING&'+q);
+    const valores = (leido.valueRanges||[]).map(v=>v.values||[]);
+    const db = await ensureDB();
+    const cambiosHoja = []; // [col,id,data|null,parcial]
+    const salidas = [];     // {cfg, filas, enc, actual}
+    ESPEJO_COLS.forEach((cfg, ci)=>{
+      const actual = valores[ci];
+      const docs = ESP.docs[cfg.col] || {};
+      const enc0 = (actual[0]||[]).map(espTxt);
+      const cId = enc0.indexOf('id'), cB = enc0.indexOf(ESP_BORRAR), cS = enc0.indexOf(ESP_SYNC);
+      const camposHoja = enc0.filter((h,i)=>h && i!==cId && i!==cB && i!==cS);
+      const vistos = new Set(camposHoja), extra = [];
+      Object.values(docs).forEach(d=>Object.keys(d).forEach(k=>{ if(!vistos.has(k)){ vistos.add(k); extra.push(k); } }));
+      const rk = k=>{ const i = cfg.orden.indexOf(k); return i<0?999:i; };
+      extra.sort((a,b)=>rk(a)-rk(b) || a.localeCompare(b));
+      const campos = camposHoja.concat(extra);
+      const tipos = espTipos(campos, docs);
+      const filas = [], enHoja = new Set(), malas = [];
+      actual.slice(1).forEach(row=>{
+        const id = cId>=0 ? espTxt(row[cId]) : '';
+        const vals = {}; enc0.forEach((h,i)=>{ if(camposHoja.includes(h)) vals[h] = row[i]===undefined ? '' : row[i]; });
+        if(!id && camposHoja.every(k=>espTxt(vals[k])==='')) return;
+        if(id) enHoja.add(id);
+        const prev = cS>=0 ? espTxt(row[cS]) : '';
+        const doc = id ? docs[id] : undefined;
+        if(cB>=0 && espSi(row[cB])){ if(doc){ cambiosHoja.push([cfg.col,id,null]); cont.borradas++; } return; }
+        if(!doc && (!id || !prev)){ // fila nueva escrita en la hoja
+          const nid = id || uid();
+          const {data, errores} = espFilaADoc(cfg, camposHoja, vals, null, tipos);
+          if(cfg.col==='ventas'){
+            const hoy = new Date().toISOString().slice(0,10);
+            const def = {fecha:hoy, cliente:'', tipo:'personal', estado:'venta', metodoPago:'', pagado:false, monto:0, comentario:'', items:[], sabor:'', cantidad:0};
+            Object.keys(def).forEach(k=>{ if(data[k]===undefined) data[k] = def[k]; });
+            if(!data.fechaProduccion) data.fechaProduccion = data.fecha;
+            data.actualizado = Date.now();
+          }
+          cambiosHoja.push([cfg.col, nid, data]); docs[nid] = data; cont.nuevas++; cont.errores += errores.length;
+          filas.push({id:nid, d:data});
+          return;
+        }
+        if(!doc) return; // se borró en el gestor
+        const hHoja = espHash(id, camposHoja, vals);
+        const hDoc = espHash(id, campos, espValsDoc(cfg, campos, doc));
+        const editadaHoja = prev!==hHoja, cambioApp = prev!==hDoc;
+        if(editadaHoja && !cambioApp){
+          const {data, errores} = espFilaADoc(cfg, camposHoja, vals, doc, tipos);
+          const mask = Object.keys(data).filter(k=>JSON.stringify(data[k])!==JSON.stringify(doc[k]));
+          if(mask.length){
+            const parcial = {}; mask.forEach(k=>parcial[k] = data[k]);
+            if(cfg.col==='ventas') parcial.actualizado = Date.now();
+            cambiosHoja.push([cfg.col, id, parcial, true]); Object.assign(doc, parcial); cont.subidas++;
+          }
+          if(errores.length){ cont.errores += errores.length; malas.push({id, vals}); return filas.push({id, d:doc, conservar:vals}); }
+        }
+        filas.push({id, d:doc});
+      });
+      Object.keys(docs).filter(id=>!enHoja.has(id) && !filas.some(f=>f.id===id))
+        .sort((a,b)=>String(docs[a].fecha||docs[a].semana||docs[a].nombre||a).localeCompare(String(docs[b].fecha||docs[b].semana||docs[b].nombre||b)))
+        .forEach(id=>filas.push({id, d:docs[id]}));
+      salidas.push({cfg, filas, campos, tipos, actual});
+    });
+
+    // 1) guardar en el gestor lo que vino de la hoja (queda en el historial: ↶ Deshacer lo revierte)
+    if(cambiosHoja.length){
+      bitEtiqueta('Cambios desde Google Sheets');
+      for(const [col,id,data,parcial] of cambiosHoja){
+        if(data===null){ await db.collection(col).doc(id).delete(); delete (ESP.docs[col]||{})[id]; }
+        else await db.collection(col).doc(id).set(data, parcial?{merge:true}:undefined);
+      }
+    }
+    // 2) escribir la hoja solo donde cambió algo
+    const escribir = [], limpiar = [], formato = [];
+    salidas.forEach(({cfg, filas, campos, actual})=>{
+      const enc = ['id'].concat(campos, [ESP_BORRAR, ESP_SYNC]);
+      const matriz = filas.map(f=>{
+        const vd = espValsDoc(cfg, campos, f.d);
+        const vals = f.conservar ? {...vd, ...f.conservar} : vd;
+        return [f.id].concat(campos.map(k=>vals[k]), [false, espHash(f.id, campos, vd)]);
+      });
+      const norm = r=>JSON.stringify(r.map(espTxt).map(x=>x==='FALSE'?'false':x==='TRUE'?'true':x));
+      const act = actual.filter((r,i)=>i===0 || r.some(v=>espTxt(v)!=='' && v!==false));
+      const igual = act.length===matriz.length+1 && norm(act[0]||[])===norm(enc) && matriz.every((r,i)=>norm(r)===norm((act[i+1]||[]).concat(Array(Math.max(0,r.length-(act[i+1]||[]).length)).fill(''))));
+      if(igual) return;
+      limpiar.push(espRango(cfg.hoja,'A1:ZZ'));
+      escribir.push({range:espRango(cfg.hoja,'A1'), values:[enc].concat(matriz)});
+      const sid = ids[cfg.hoja];
+      formato.push(
+        {repeatCell:{range:{sheetId:sid, startRowIndex:0, endRowIndex:1}, cell:{userEnteredFormat:{textFormat:{bold:true, foregroundColor:{red:1,green:1,blue:1}}, backgroundColor:{red:.29,green:.17,blue:.13}}}, fields:'userEnteredFormat(textFormat,backgroundColor)'}},
+        {setDataValidation:{range:{sheetId:sid, startRowIndex:1, endRowIndex:Math.max(2,matriz.length+1), startColumnIndex:enc.length-2, endColumnIndex:enc.length-1}, rule:{condition:{type:'BOOLEAN'}}}},
+        {updateDimensionProperties:{range:{sheetId:sid, dimension:'COLUMNS', startIndex:enc.length-1, endIndex:enc.length}, properties:{hiddenByUser:true}, fields:'hiddenByUser'}},
+        {updateSheetProperties:{properties:{sheetId:sid, gridProperties:{frozenRowCount:1, frozenColumnCount:1}}, fields:'gridProperties(frozenRowCount,frozenColumnCount)'}}
+      );
+    });
+    // detalle de producciones (solo lectura, se rehace cuando cambian)
+    const det = [['producción','semana núm','semana','día','sabor','destino','tipo','piezas','entregado']];
+    Object.entries(ESP.docs.producciones||{}).forEach(([id,p])=>(p.items||[]).forEach(i=>det.push([id, p.semanaNum||'', p.semana||'', i.fecha||'', i.sabor||'', i.cliente||'', i.tipo||'', num(i.cantidad!=null?i.cantidad:i.piezas), (p.entregados&&i.cliente&&p.entregados[i.cliente])?String(p.entregados[i.cliente]):''])));
+    det.splice(1, det.length, ...det.slice(1).sort((a,b)=>String(a[2]+a[3]).localeCompare(String(b[2]+b[3]))));
+    const hDet = hashStr(JSON.stringify(det));
+    if(hDet!==ESP.hDet){ limpiar.push(espRango(ESPEJO_DETALLE,'A1:ZZ')); escribir.push({range:espRango(ESPEJO_DETALLE,'A1'), values:det}); }
+    if(escribir.length){
+      // si alguien editó la hoja mientras tanto, se deja para la próxima vuelta (no pisar lo que escribió)
+      const tabs = salidas.filter(s=>limpiar.includes(espRango(s.cfg.hoja,'A1:ZZ')));
+      if(tabs.length && !cambiosHoja.length){
+        const otra = await gsEsp('/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING&'+tabs.map(s=>'ranges='+encodeURIComponent(espRango(s.cfg.hoja,'A1:ZZ'))).join('&'));
+        if((otra.valueRanges||[]).some((v,i)=>JSON.stringify(v.values||[])!==JSON.stringify(tabs[i].actual))){ ESP.pendiente = true; throw new Error('EDITANDO'); }
+      }
+      await gsEsp('/values:batchClear', {method:'POST', body:JSON.stringify({ranges:limpiar})});
+      await gsEsp('/values:batchUpdate', {method:'POST', body:JSON.stringify({valueInputOption:'RAW', data:escribir})});
+      if(formato.length) await gsEsp(':batchUpdate', {method:'POST', body:JSON.stringify({requests:formato})}).catch(e=>console.error('espejo formato', e));
+      ESP.hDet = hDet;
+    }
+    ESP.ultima = Date.now(); ESP.errores = 0;
+    const partes = [];
+    if(cont.subidas) partes.push(cont.subidas+' cambios desde la hoja');
+    if(cont.nuevas) partes.push(cont.nuevas+' nuevos desde la hoja');
+    if(cont.borradas) partes.push(cont.borradas+' borrados desde la hoja');
+    if(cont.errores) partes.push(cont.errores+' celdas con listas mal escritas (no se guardaron)');
+    ESP.estado = 'Al día · '+new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'})+(partes.length?' · '+partes.join(', '):'');
+    const nuevoAviso = partes.join(', ');
+    if(partes.length && (cont.subidas||cont.nuevas||cont.borradas||nuevoAviso!==ESP.ultAviso)){ toast('Google Sheets: '+nuevoAviso+'.', {tipo: cont.errores?'warn':'ok'}); if(cont.subidas||cont.nuevas||cont.borradas) rePintar(); }
+    else if(!silencioso) toast('Google Sheets al día.', {tipo:'ok'});
+    ESP.ultAviso = nuevoAviso;
+  }catch(e){
+    if(e.message==='EDITANDO'){ ESP.estado = 'Estás editando la hoja; reintento en un momento'; }
+    else {
+      console.error('espejo', e); ESP.errores++;
+      const M = {AUTH:'La conexión con Google caducó. Toca “Conectar”.', API:'Falta activar la API de Google Sheets en el proyecto.', PERM:'Esta cuenta no puede editar la hoja de respaldo.',
+        NOSHEET:'No encontré la hoja de respaldo.', CUOTA:'Google pidió esperar un momento (límite por minuto).'};
+      ESP.estado = M[e.message] || ('Error: '+(e.message||'no se pudo sincronizar'));
+      if(!silencioso) toast(ESP.estado, {tipo:'err'});
+    }
+  }finally{
+    ESP.busy = false; pintarEspejo();
+    if(ESP.pendiente){ ESP.pendiente = false; espejoProgramar(8000); }
+  }
+}
+function pintarEspejo(){
+  const ok = !!gsToken();
+  const html = ok
+    ? `<span title="${esc(ESP.estado)}">⇄ Sheets: ${esc(ESP.estado||'conectado')}</span> · <button class="text-xs" style="text-decoration:underline" onclick="espejoSync(false)">sincronizar</button> · <a class="text-xs" style="text-decoration:underline" href="https://docs.google.com/spreadsheets/d/${ESPEJO_ID}/edit" target="_blank" rel="noopener">abrir hoja</a>`
+    : `⇄ Sheets: desconectado · <button class="text-xs" style="text-decoration:underline;font-weight:600" onclick="sheetsReconectar()">conectar</button>`;
+  const el = document.getElementById('espejoChip'); if(el) el.innerHTML = html;
+}
+window.espejoSync = espejoSync;
+setInterval(()=>{ if(!document.hidden && gsToken()) espejoSync(true); }, 120000);
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && gsToken() && Date.now()-ESP.ultima>30000) espejoProgramar(1000); });
 
 // ---- VENTAS ----
 RENDERERS.ventas = async function(){
