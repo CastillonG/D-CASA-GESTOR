@@ -1520,7 +1520,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '30dic-d';
+const APP_VERSION = '30dic-e';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -2722,7 +2722,7 @@ async function pintarSheetsCard(){
   const ok = !!gsToken();
   const api = 'https://console.developers.google.com/apis/api/sheets.googleapis.com/overview?project='+encodeURIComponent(firebaseConfig.projectId||'');
   el.innerHTML = `<div class="card p-3 mb-3 flex items-center justify-between gap-3 flex-wrap"><div class="text-sm"><b>Google Sheets</b>
-      <div class="text-xs" style="color:var(--text-soft)">${ok? esc(ESP.estado||'Conectado') : 'Desconectado'} · pestañas “VENTAS” y “PRECIO DE INSUMOS” del Excel Financiero · se guarda sola</div>
+      <div class="text-xs" style="color:var(--text-soft)">${ok? esc(ESP.estado||'Conectado') : 'Desconectado'} · pestañas “VENTAS”, “PRECIO DE INSUMOS” y “PRODUCCION” del Excel Financiero · se guarda sola</div>
       ${/API/.test(_sheetsEstado)?`<div class="text-xs mt-1"><a href="${api}" target="_blank" rel="noopener" style="text-decoration:underline">Activar la API de Google Sheets</a> y vuelve a pulsar Sincronizar.</div>`:''}</div>
     <div class="flex gap-2">${ok? `<button class="btn-soft px-3 py-1.5 text-xs" onclick="sheetsSync(false)">Sincronizar ahora</button>` : `<button class="btn-primary px-3 py-1.5 text-xs" onclick="sheetsReconectar()">Conectar con Google</button>`}</div></div>`;
 }
@@ -2971,6 +2971,7 @@ async function espejoSync(silencioso){
     }
     await excelVentasSync(ids, db, cont);
     await excelInsumosSync(ids, db, cont);
+    await excelProduccionSync(ids, db, cont);
     ESP.ultima = Date.now(); ESP.errores = 0;
     const partes = [];
     if(cont.subidas) partes.push(cont.subidas+' cambios desde la hoja');
@@ -2982,11 +2983,13 @@ async function espejoSync(silencioso){
     if(cont.alExcel) partes.push(cont.alExcel+' ventas nuevas agregadas a VENTAS');
     if(cont.eiExcel) partes.push(cont.eiExcel+' insumos actualizados en PRECIO DE INSUMOS');
     if(cont.eiGestor) partes.push(cont.eiGestor+' insumos actualizados desde PRECIO DE INSUMOS');
+    if(cont.epSemanas) partes.push('PRODUCCION al día ('+cont.epSemanas+' semanas del gestor)');
+    if(cont.epAviso) partes.push('una semana de PRODUCCION se editó a mano (ver ⇄ Historial PRODUCCION)');
     if(cont.eiAlExcel) partes.push(cont.eiAlExcel+' insumos agregados a PRECIO DE INSUMOS');
     ESP.estado = 'Al día · '+new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'})+(partes.length?' · '+partes.join(', '):'');
     const nuevoAviso = partes.join(', ');
     const hubo = cont.subidas||cont.nuevas||cont.borradas||cont.evGestor||cont.eiGestor;
-    if(partes.length && (hubo||cont.evExcel||cont.alExcel||cont.eiExcel||cont.eiAlExcel||nuevoAviso!==ESP.ultAviso)){ toast('Google Sheets: '+nuevoAviso+'.', {tipo: cont.errores?'warn':'ok'}); if(hubo) rePintar(); }
+    if(partes.length && (hubo||cont.evExcel||cont.alExcel||cont.eiExcel||cont.eiAlExcel||cont.epAviso||nuevoAviso!==ESP.ultAviso)){ toast('Google Sheets: '+nuevoAviso+'.', {tipo: cont.errores?'warn':'ok'}); if(hubo) rePintar(); }
     else if(!silencioso) toast('Google Sheets al día.', {tipo:'ok'});
     ESP.ultAviso = nuevoAviso;
   }catch(e){
@@ -3277,6 +3280,121 @@ async function excelInsumosSync(ids, db, cont){
     agregar.forEach(row=>log.push([hoyTxt, '(al final)', row[EI_ID], '(fila nueva)', '', row[1], 'Insumo que estaba solo en el gestor']));
   }
   await espLogTab(ids, EI_LOG, log);
+}
+
+// ================= PRODUCCION del Excel: se llena con las producciones del gestor (v30dic-e) =================
+// Un bloque por semana (encabezado + una fila por destino, sabores en D..S), arriba lo más nuevo, como lo armaba Angel.
+// Solo escribe semanas posteriores a la última que Angel llenó a mano. Cada bloque del gestor lleva en su encabezado
+// Z = "gestor:<id>" y AA = huella. Si alguien edita a mano un bloque del gestor, ya no se toca (se avisa en el historial).
+const EP_TAB = 'PRODUCCION', EP_LOG = '⇄ Historial PRODUCCION', EP_MARCA = 25, EP_HASH = 26;
+const EP_TIPO = {personal:'PERSONAL', puntoVenta:'PUNTO DE VENTA', vendedor:'VENDEDOR', pedido:'PEDIDO'};
+const epNorm = s => _acc(evT(s)).replace(/[^a-z0-9]+/g,' ').trim();
+const epClave = (y, n) => y*100+n;
+function epBloques(filas){ // [{ini, fin (excl), semana, marca, lleno}]
+  const out = []; let b = null;
+  filas.forEach((r, i)=>{
+    r = r || [];
+    if(evT(r[0]).toUpperCase()==='SEMANA'){ if(b) b.fin = i; b = {ini:i, fin:filas.length, semana:0, marca:evT(r[EP_MARCA]), hash:evT(r[EP_HASH]), lleno:false}; out.push(b); return; }
+    if(!b) return;
+    if(!b.semana && num(r[0])) b.semana = num(r[0]);
+    for(let c=3;c<=18;c++) if(num(r[c])){ b.lleno = true; break; }
+  });
+  return out;
+}
+const epHuella = (filas, b) => 'p1:'+hashStr(JSON.stringify(filas.slice(b.ini+1, b.fin).map(r=>{ r = r||[]; return [0,1,2].concat([...Array(16)].map((_,k)=>k+3), [23]).map(c=>evT(r[c])); })));
+function epArmar(doc, enc){ // filas del bloque (sin fórmulas de COSTO/GNC)
+  const w = doc.semana ? isoSemana(doc.semana) : {n:num(doc.semanaNum), y:2026};
+  const cols = {}; (enc||[]).forEach((h,c)=>{ if(c>=3 && c<=18 && evT(h)) cols[epNorm(h)] = c; });
+  SIM_ORDER.forEach((s,k)=>{ if(cols[epNorm(s)]===undefined) cols[epNorm(s)] = 3+k; });
+  const dest = [], porDest = {};
+  (doc.items||[]).forEach(i=>{
+    const nom = evT(i.cliente)||'Sin nombre', k = epNorm(nom)+'|'+(i.tipo||'');
+    if(!porDest[k]){ porDest[k] = {nom, tipo:i.tipo||'', q:{}, otros:{}}; dest.push(porDest[k]); }
+    const pz = num(i.cantidad!=null ? i.cantidad : i.piezas); if(!pz) return;
+    const c = cols[epNorm(i.sabor)];
+    if(c!==undefined) porDest[k].q[c] = (porDest[k].q[c]||0)+pz;
+    else porDest[k].otros[i.sabor||'?'] = (porDest[k].otros[i.sabor||'?']||0)+pz;
+  });
+  const head = ['SEMANA','TIPO DE VENTA ','NOMBRE'].concat([...Array(16)].map((_,k)=>(enc||[])[3+k]||SIM_ORDER[k].toUpperCase()), ['UNIDADES','DOCENAS','COSTO','GNC SPST']);
+  const rows = dest.filter(d=>Object.keys(d.q).length||Object.keys(d.otros).length).map(d=>{
+    const r = [w.n, EP_TIPO[d.tipo]||String(d.tipo||'').toUpperCase(), d.nom];
+    for(let c=3;c<=18;c++) r.push(d.q[c]||'');
+    r.push('=SUM(D#:S#)', '=T#/12', null, null);
+    r.push(Object.entries(d.otros).map(([s,n])=>s+' ×'+n).join(', '));
+    return r;
+  });
+  return {head, rows, clave:epClave(w.y, w.n), semana:w.n};
+}
+async function excelProduccionSync(ids, db, cont){
+  const sid = ids[EP_TAB]; if(sid===undefined) return;
+  const rango = encodeURIComponent(EP_TAB+'!A1:AB');
+  const leer = async()=> ((await gsEsp('/values/'+rango+'?valueRenderOption=UNFORMATTED_VALUE')).values||[]);
+  const filas = await leer();
+  const enc = filas[0]||[];
+  const bloques = epBloques(filas);
+  const aMano = bloques.filter(b=>!b.marca.startsWith('gestor:') && b.lleno);
+  if(!aMano.length) return; // no reconozco la pestaña: no tocar
+  const tope = Math.max(...aMano.map(b=>epClave(2026, b.semana)));
+  const plantilla = aMano[0]; // de aquí se copian las fórmulas de COSTO y GNC
+  const docs = ESP.docs.producciones || {};
+  const deseados = Object.entries(docs).map(([id,d])=>({id, ...epArmar(d, enc)})).filter(x=>x.clave>tope && x.rows.length).sort((a,b)=>b.clave-a.clave);
+  const log = [], hoyTxt = new Date().toLocaleString('es-MX');
+  const borrar = [];
+  const marcados = {}; bloques.filter(b=>b.marca.startsWith('gestor:')).forEach(b=>marcados[b.marca.slice(7)] = b);
+  let cambia = false;
+  const conservar = new Set(); // bloques del gestor editados a mano: no se tocan
+  Object.entries(marcados).forEach(([id, b])=>{
+    if(epHuella(filas, b)!==b.hash.split('|')[0]){ conservar.add(id); if(!b.hash.includes('|avisado')){ log.push([hoyTxt, b.ini+1, id, '(bloque)', '', '', 'Semana '+b.semana+' editada a mano en el Excel: ya no se actualiza sola; corrígela en el gestor o borra el bloque para que se rehaga']); cont.epAviso = 1; } }
+  });
+  deseados.forEach(x=>{
+    if(conservar.has(x.id)) return;
+    const b = marcados[x.id];
+    const h = 'p1:'+hashStr(JSON.stringify(x.rows.map(r=>[0,1,2].concat([...Array(16)].map((_,k)=>k+3),[23]).map(c=>evT(r[c])))));
+    x.huella = h;
+    if(!b || b.hash.split('|')[0]!==h) cambia = true;
+  });
+  Object.keys(marcados).forEach(id=>{ if(!conservar.has(id) && !deseados.some(x=>x.id===id)) cambia = true; });
+  const vacios = bloques.filter(b=>!b.marca && !b.lleno && deseados.some(x=>x.semana===b.semana && x.clave>tope));
+  if(vacios.length) cambia = true;
+  const avisos = Object.entries(marcados).filter(([id,b])=>conservar.has(id) && !b.hash.includes('|avisado'));
+  if(!cambia){
+    if(avisos.length){ await gsEsp('/values:batchUpdate', {method:'POST', body:JSON.stringify({valueInputOption:'RAW', data:avisos.map(([id,b])=>({range:EP_TAB+'!AA'+(b.ini+1), values:[[b.hash+'|avisado']]}))})}); await espLogTab(ids, EP_LOG, log); }
+    return;
+  }
+  // bloques que se quitan: los del gestor (se rehacen todos arriba) y los vacíos de esas semanas
+  Object.entries(marcados).forEach(([id,b])=>{ if(!conservar.has(id)) borrar.push(b); });
+  vacios.forEach(b=>borrar.push(b));
+  borrar.sort((a,b)=>b.ini-a.ini);
+  const quitadas = borrar.reduce((s,b)=>s+(b.fin-b.ini),0);
+  const filasNuevas = [];
+  deseados.filter(x=>!conservar.has(x.id)).forEach(x=>{
+    const ini = filasNuevas.length+1;
+    const head = x.head.slice(); head[EP_MARCA] = 'gestor:'+x.id; head[EP_HASH] = x.huella; head[23] = head[23]||null; head[24] = null;
+    filasNuevas.push({tipo:'head', vals:head});
+    x.rows.forEach(r=>filasNuevas.push({tipo:'fila', vals:r}));
+    log.push([hoyTxt, ini, x.id, '(bloque)', '', 'Semana '+x.semana+' · '+x.rows.length+' destinos', marcados[x.id]?'Producción cambiada en el gestor':'Producción del gestor agregada']);
+  });
+  // antes de tocar, confirmar que nadie movió la pestaña
+  const ahora = await leer();
+  if(JSON.stringify(ahora.slice(0, Math.max(...bloques.map(b=>b.fin))))!==JSON.stringify(filas.slice(0, Math.max(...bloques.map(b=>b.fin))))){ ESP.pendiente = true; throw new Error('EDITANDO'); }
+  const N = filasNuevas.length;
+  const pIni = plantilla.ini - borrar.filter(b=>b.ini<plantilla.ini).reduce((s,b)=>s+(b.fin-b.ini),0) + N; // encabezado plantilla tras mover
+  const reqs = borrar.map(b=>({deleteDimension:{range:{sheetId:sid, dimension:'ROWS', startIndex:b.ini, endIndex:b.fin}}}));
+  if(N){
+    reqs.push({insertDimension:{range:{sheetId:sid, dimension:'ROWS', startIndex:0, endIndex:N}, inheritFromBefore:false}});
+    filasNuevas.forEach((f,i)=>{
+      if(f.tipo==='head') reqs.push({copyPaste:{source:{sheetId:sid, startRowIndex:pIni, endRowIndex:pIni+1, startColumnIndex:0, endColumnIndex:23}, destination:{sheetId:sid, startRowIndex:i, endRowIndex:i+1, startColumnIndex:0, endColumnIndex:23}, pasteType:'PASTE_FORMAT'}});
+      else reqs.push({copyPaste:{source:{sheetId:sid, startRowIndex:pIni+1, endRowIndex:pIni+2, startColumnIndex:0, endColumnIndex:23}, destination:{sheetId:sid, startRowIndex:i, endRowIndex:i+1, startColumnIndex:0, endColumnIndex:23}, pasteType:'PASTE_NORMAL'}});
+    });
+  }
+  await gsEsp(':batchUpdate', {method:'POST', body:JSON.stringify({requests:reqs})});
+  if(N){
+    const vals = filasNuevas.map((f,i)=>f.vals.map(v=> typeof v==='string' ? v.replace(/#/g, String(i+1)) : v).concat(Array(Math.max(0, 27-f.vals.length)).fill(null)).slice(0,27).map((v,c)=> f.tipo==='fila' && c<=18 && v==='' ? '' : v));
+    await gsEsp('/values/'+encodeURIComponent(EP_TAB+'!A1:AA'+N)+'?valueInputOption=USER_ENTERED', {method:'PUT', body:JSON.stringify({values:vals})});
+  }
+  if(avisos.length){ const fin = await leer(); const bs = epBloques(fin); const data = avisos.map(([id])=>{ const b = bs.find(x=>x.marca==='gestor:'+id); return b ? {range:EP_TAB+'!AA'+(b.ini+1), values:[[b.hash+'|avisado']]} : null; }).filter(Boolean); if(data.length) await gsEsp('/values:batchUpdate', {method:'POST', body:JSON.stringify({valueInputOption:'RAW', data})}); }
+  cont.epSemanas = deseados.filter(x=>!conservar.has(x.id)).length;
+  await espLogTab(ids, EP_LOG, log);
 }
 
 function pintarEspejo(){
