@@ -1520,7 +1520,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '30dic-c';
+const APP_VERSION = '30dic-d';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -2722,7 +2722,7 @@ async function pintarSheetsCard(){
   const ok = !!gsToken();
   const api = 'https://console.developers.google.com/apis/api/sheets.googleapis.com/overview?project='+encodeURIComponent(firebaseConfig.projectId||'');
   el.innerHTML = `<div class="card p-3 mb-3 flex items-center justify-between gap-3 flex-wrap"><div class="text-sm"><b>Google Sheets</b>
-      <div class="text-xs" style="color:var(--text-soft)">${ok? esc(ESP.estado||'Conectado') : 'Desconectado'} · pestaña “VENTAS” del Excel Financiero · se guarda sola</div>
+      <div class="text-xs" style="color:var(--text-soft)">${ok? esc(ESP.estado||'Conectado') : 'Desconectado'} · pestañas “VENTAS” y “PRECIO DE INSUMOS” del Excel Financiero · se guarda sola</div>
       ${/API/.test(_sheetsEstado)?`<div class="text-xs mt-1"><a href="${api}" target="_blank" rel="noopener" style="text-decoration:underline">Activar la API de Google Sheets</a> y vuelve a pulsar Sincronizar.</div>`:''}</div>
     <div class="flex gap-2">${ok? `<button class="btn-soft px-3 py-1.5 text-xs" onclick="sheetsSync(false)">Sincronizar ahora</button>` : `<button class="btn-primary px-3 py-1.5 text-xs" onclick="sheetsReconectar()">Conectar con Google</button>`}</div></div>`;
 }
@@ -2737,7 +2737,6 @@ window.sheetsSync = sheetsSync;
 const ESPEJO_ID = SHEET_ID; // "Angel´s Dessertz Excel Financiero" (v30dic-b, antes la hoja de respaldo)
 const ESPEJO_COLS = [
   {col:'producciones', hoja:'⇄ Producciones', orden:['semanaNum','semana','items','entregados']},
-  {col:'insumos',      hoja:'⇄ Insumos',      orden:['nombre','unidad','existencia','cantidadPresentacion','costo','dondeCompra','link']},
   {col:'sabores',      hoja:'⇄ Recetas',      orden:['nombre','tipo','rinde','items']},
   {col:'eventos',      hoja:'⇄ Agenda',       orden:['fecha','titulo','tipo']},
   {col:'clientes',     hoja:'⇄ Clientes',     orden:['nombre']},
@@ -2747,8 +2746,9 @@ const ESPEJO_COLS = [
   {col:'config',       hoja:'⇄ Ajustes',      orden:[]}
 ];
 const ESPEJO_DETALLE = '⇄ Producción por pieza';
+// Las ventas y los insumos no tienen pestaña ⇄ (insumos: ver excelInsumosSync)
 // Las ventas no tienen pestaña ⇄: se unen directo con la pestaña VENTAS del Excel (ver excelVentasSync)
-const ESPEJO_ESCUCHAR = ESPEJO_COLS.map(c=>c.col).concat(['ventas']);
+const ESPEJO_ESCUCHAR = ESPEJO_COLS.map(c=>c.col).concat(['ventas','insumos']);
 const ESP_BORRAR = 'borrar', ESP_SYNC = '_sync (no tocar)';
 const ESP_MAX = 45000, ESP_GRANDE = '(muy grande para una celda: edítalo en el gestor)';
 const ESP = {docs:{}, listo:new Set(), escuchas:false, busy:false, timer:null, estado:'', ultima:0, pendiente:false, errores:0};
@@ -2970,6 +2970,7 @@ async function espejoSync(silencioso){
       ESP.hDet = hDet;
     }
     await excelVentasSync(ids, db, cont);
+    await excelInsumosSync(ids, db, cont);
     ESP.ultima = Date.now(); ESP.errores = 0;
     const partes = [];
     if(cont.subidas) partes.push(cont.subidas+' cambios desde la hoja');
@@ -2979,10 +2980,13 @@ async function espejoSync(silencioso){
     if(cont.evExcel) partes.push(cont.evExcel+' ventas actualizadas en VENTAS');
     if(cont.evGestor) partes.push(cont.evGestor+' ventas actualizadas desde VENTAS');
     if(cont.alExcel) partes.push(cont.alExcel+' ventas nuevas agregadas a VENTAS');
+    if(cont.eiExcel) partes.push(cont.eiExcel+' insumos actualizados en PRECIO DE INSUMOS');
+    if(cont.eiGestor) partes.push(cont.eiGestor+' insumos actualizados desde PRECIO DE INSUMOS');
+    if(cont.eiAlExcel) partes.push(cont.eiAlExcel+' insumos agregados a PRECIO DE INSUMOS');
     ESP.estado = 'Al día · '+new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'})+(partes.length?' · '+partes.join(', '):'');
     const nuevoAviso = partes.join(', ');
-    const hubo = cont.subidas||cont.nuevas||cont.borradas||cont.evGestor;
-    if(partes.length && (hubo||cont.evExcel||cont.alExcel||nuevoAviso!==ESP.ultAviso)){ toast('Google Sheets: '+nuevoAviso+'.', {tipo: cont.errores?'warn':'ok'}); if(hubo) rePintar(); }
+    const hubo = cont.subidas||cont.nuevas||cont.borradas||cont.evGestor||cont.eiGestor;
+    if(partes.length && (hubo||cont.evExcel||cont.alExcel||cont.eiExcel||cont.eiAlExcel||nuevoAviso!==ESP.ultAviso)){ toast('Google Sheets: '+nuevoAviso+'.', {tipo: cont.errores?'warn':'ok'}); if(hubo) rePintar(); }
     else if(!silencioso) toast('Google Sheets al día.', {tipo:'ok'});
     ESP.ultAviso = nuevoAviso;
   }catch(e){
@@ -3010,6 +3014,7 @@ async function espejoSync(silencioso){
 const EV_TAB = 'VENTAS', EV_LOG = '⇄ Historial VENTAS';
 const EV_ID = 29, EV_SYNC = 30;               // columnas AD y AE
 const EV_LINK_TS = Date.parse('2026-12-30T02:30:00Z'); // ventas del gestor sin fila: se insertan solo si se guardaron después de unir
+const EV_INCLUIR = new Set(['c6cbtk8e','hcdtsfkq']); // ventas viejas solo del gestor que Angel pidió pasar al Excel (30 dic)
 const EV_F = ['cliente','monto','tipo','estado','pago','comentario','fecha','fprod'];
 const EV_NOTA = /^(Sin fecha de venta|Revisar:|Tipo original:|Del Excel:)/i;
 const evT = v => v===undefined || v===null ? '' : String(v).trim();
@@ -3127,7 +3132,7 @@ async function excelVentasSync(ids, db, cont){
   }
   // ventas nuevas del gestor que aún no tienen fila
   Object.entries(docs).forEach(([id, d])=>{
-    if(enExcel.has(id) || !(num(d.actualizado) > EV_LINK_TS)) return;
+    if(enExcel.has(id) || !(num(d.actualizado) > EV_LINK_TS || EV_INCLUIR.has(id))) return;
     const c = evCanonD(d), fecha = c.fecha || new Date().toISOString().slice(0,10), fprod = c.fprod || evLunes(fecha);
     insertar.push([evSemana(fprod), evSerial(fprod), evSemana(fecha), evSerial(fecha), c.cliente, c.monto, EV_TXT.tipo[c.tipo], EV_TXT.estado[c.estado], c.comentario,
       '=SUMIF(PRODUCCION!A:A,A2,PRODUCCION!V:V)', '=MAX(SUMIF(PRODUCCION!A:A,A2,PRODUCCION!W:W),SUMIFS(F:F,A:A,A2,H:H,"<>Merma"))', 0, '=K2-J2',
@@ -3165,6 +3170,113 @@ async function excelVentasSync(ids, db, cont){
     }
     for(let i=0;i<log.length;i+=1000) await gsEsp('/values/'+encodeURIComponent("'"+EV_LOG+"'!A:G")+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', {method:'POST', body:JSON.stringify({values:log.slice(i,i+1000)})});
   }
+}
+
+// ================= PRECIO DE INSUMOS del Excel = inventario del gestor (v30dic-d) =================
+// Columna oculta J "id gestor" liga cada fila con su insumo; K guarda la huella de la última vez que se igualaron.
+// B nombre, D cantidad por presentación, E precio, G lugar, H link, I existencia (la del gestor). C y F (fórmulas de Angel) no se tocan.
+const EI_TAB = 'PRECIO DE INSUMOS', EI_LOG = '⇄ Historial INSUMOS', EI_ID = 9, EI_SYNC = 10;
+const EI_F = ['nombre','cantidadPresentacion','costo','dondeCompra','link','existencia'];
+const EI_COL = {nombre:1, cantidadPresentacion:3, costo:4, dondeCompra:6, link:7, existencia:8};
+const EI_NUM = new Set(['cantidadPresentacion','costo','existencia']);
+const eiNorm = s => _acc(evT(s)).toLowerCase().replace(/\s+/g,' ').trim();
+const eiVal = (k, v) => EI_NUM.has(k) ? (evT(v)==='' ? '' : Math.round(num(v)*1000)/1000) : evT(v);
+const eiCanonX = r => Object.fromEntries(EI_F.map(k=>[k, eiVal(k, r[EI_COL[k]])]));
+const eiCanonD = d => Object.fromEntries(EI_F.map(k=>[k, eiVal(k, d[k])]));
+const eiHash = c => 'i1:'+hashStr(JSON.stringify(EI_F.map(k=>c[k])));
+async function espLogTab(ids, tab, rows){
+  if(!rows.length) return;
+  if(ids[tab]===undefined){
+    const r = await gsEsp(':batchUpdate', {method:'POST', body:JSON.stringify({requests:[{addSheet:{properties:{title:tab, gridProperties:{frozenRowCount:1}}}}]})});
+    ids[tab] = r.replies[0].addSheet.properties.sheetId;
+    await gsEsp('/values/'+encodeURIComponent("'"+tab+"'!A1:G1")+'?valueInputOption=RAW', {method:'PUT', body:JSON.stringify({values:[['cuándo','fila','id gestor','columna','antes','después','por qué']]})});
+  }
+  for(let i=0;i<rows.length;i+=1000) await gsEsp('/values/'+encodeURIComponent("'"+tab+"'!A:G")+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', {method:'POST', body:JSON.stringify({values:rows.slice(i,i+1000)})});
+}
+async function excelInsumosSync(ids, db, cont){
+  const sid = ids[EI_TAB]; if(sid===undefined) return;
+  const rango = encodeURIComponent("'"+EI_TAB+"'!A1:K");
+  const leer = async()=> ((await gsEsp('/values/'+rango+'?valueRenderOption=UNFORMATTED_VALUE')).values||[]);
+  const filas = await leer();
+  if(evT((filas[0]||[])[EI_ID])!=='id gestor') return; // la pestaña no está preparada: no tocar nada
+  const docs = ESP.docs.insumos || {};
+  const celdas = [], log = [], cambiosDoc = [], rojas = [], esperado = {}, agregar = [];
+  const hoyTxt = new Date().toLocaleString('es-MX');
+  const ligados = new Set(filas.slice(1).map(r=>evT((r||[])[EI_ID])).filter(Boolean));
+  const porNombre = {}; Object.entries(docs).forEach(([id,d])=>{ if(!ligados.has(id)) porNombre[eiNorm(d.nombre)] = porNombre[eiNorm(d.nombre)] || id; });
+  const enExcel = new Set();
+  const poner = (fila, col, valor, r, motivo, id, campo)=>{
+    if(r && campo && evT(r[col])===evT(valor)) return;
+    celdas.push({range:"'"+EI_TAB+"'!"+evCol(col)+fila, values:[[valor]]});
+    if(r && campo) log.push([hoyTxt, fila, id, campo, r[col]===undefined?'':r[col], valor, motivo]);
+  };
+  const enc = filas[0]||[];
+  for(let i=1;i<filas.length;i++){
+    const r = filas[i] || [], fila = i+1;
+    let id = evT(r[EI_ID]); const prev = evT(r[EI_SYNC]);
+    if(!id){
+      if(evT(r[1])==='') continue; // fila vacía
+      const cx = eiCanonX(r);
+      id = porNombre[eiNorm(cx.nombre)];
+      if(id){ delete porNombre[eiNorm(cx.nombre)]; }
+      else {
+        id = 'xl'+uid();
+        const d = {nombre:cx.nombre, unidad:'', existencia:cx.existencia===''?0:cx.existencia, cantidadPresentacion:cx.cantidadPresentacion===''?0:cx.cantidadPresentacion,
+          costo:cx.costo===''?0:cx.costo, dondeCompra:cx.dondeCompra, link:cx.link, origen:'excel', actualizado:Date.now()};
+        cambiosDoc.push([id, d, false]); docs[id] = d; cont.nuevas++;
+        esperado[fila] = ''; enExcel.add(id);
+        poner(fila, EI_ID, id); poner(fila, EI_COL.existencia, d.existencia); poner(fila, EI_COL.cantidadPresentacion, d.cantidadPresentacion); poner(fila, EI_COL.costo, d.costo); poner(fila, EI_SYNC, eiHash(eiCanonD(d)));
+        log.push([hoyTxt, fila, id, '(fila nueva)', '', cx.nombre, 'Insumo agregado en el Excel: se creó en el gestor']);
+        continue;
+      }
+      esperado[fila] = ''; poner(fila, EI_ID, id);
+    } else esperado[fila] = id;
+    enExcel.add(id);
+    const doc = docs[id];
+    if(!doc){
+      if(prev!=='borrada'){ poner(fila, EI_SYNC, 'borrada'); rojas.push(fila); log.push([hoyTxt, fila, id, '(toda la fila)', '', '', 'Insumo borrado en el gestor: la fila se dejó, marcada en rojo']); }
+      continue;
+    }
+    const cx = eiCanonX(r), cd = eiCanonD(doc);
+    let meta;
+    if(!prev || prev==='borrada'){ // primera vez: el Excel manda en precios y datos de compra; la existencia viene del gestor
+      meta = {...cd}; EI_F.forEach(k=>{ if(k!=='existencia' && cx[k]!=='') meta[k] = cx[k]; });
+    } else {
+      const ex = eiHash(cx)!==prev, ed = eiHash(cd)!==prev;
+      if(!ex && !ed) continue;
+      meta = ed ? cd : cx;
+    }
+    const cambiaX = EI_F.filter(k=>cx[k]!==meta[k]);
+    const cambiaD = EI_F.filter(k=>cd[k]!==meta[k]);
+    if(cambiaX.length){ cambiaX.forEach(k=>poner(fila, EI_COL[k], meta[k], r, prev?'Cambio hecho en el gestor':'Al unir el Excel con el gestor', id, enc[EI_COL[k]]||evCol(EI_COL[k]))); cont.eiExcel = (cont.eiExcel||0)+1; }
+    if(cambiaD.length){ const o = {}; cambiaD.forEach(k=>o[k] = meta[k]===''&&EI_NUM.has(k) ? 0 : meta[k]); o.actualizado = Date.now(); cambiosDoc.push([id, o, true]); Object.assign(doc, o); cont.eiGestor = (cont.eiGestor||0)+1; }
+    const h = eiHash(meta); if(h!==prev) poner(fila, EI_SYNC, h);
+  }
+  // insumos del gestor sin fila: se agregan al final
+  let n = filas.slice(1).reduce((m,r)=>Math.max(m, num((r||[])[0])), 0);
+  Object.entries(docs).forEach(([id, d])=>{
+    if(enExcel.has(id)) return;
+    const c = eiCanonD(d);
+    agregar.push([++n, c.nombre, '=IFERROR(INDEX(E:E,ROW())/INDEX(D:D,ROW()),"")', c.cantidadPresentacion, c.costo, null, c.dondeCompra, c.link, c.existencia, id, eiHash(c)]);
+    cont.eiAlExcel = (cont.eiAlExcel||0)+1;
+  });
+  if(!celdas.length && !agregar.length && !cambiosDoc.length) return;
+  if(cambiosDoc.length){
+    bitEtiqueta('Cambios desde la pestaña PRECIO DE INSUMOS del Excel');
+    for(const [id, d, parcial] of cambiosDoc) await db.collection('insumos').doc(id).set(d, parcial?{merge:true}:undefined);
+  }
+  if(celdas.length || rojas.length){
+    const ahora = await leer();
+    const movido = Object.entries(esperado).some(([fila, id])=>{ const r = ahora[fila-1]||[]; return evT(r[EI_ID])!==id || evT(r[1])!==evT((filas[fila-1]||[])[1]); });
+    if(movido){ ESP.pendiente = true; throw new Error('EDITANDO'); }
+    for(let i=0;i<celdas.length;i+=500) await gsEsp('/values:batchUpdate', {method:'POST', body:JSON.stringify({valueInputOption:'RAW', data:celdas.slice(i,i+500)})});
+    if(rojas.length) await gsEsp(':batchUpdate', {method:'POST', body:JSON.stringify({requests:rojas.map(f=>({repeatCell:{range:{sheetId:sid, startRowIndex:f-1, endRowIndex:f, startColumnIndex:0, endColumnIndex:9}, cell:{userEnteredFormat:{backgroundColor:{red:.97,green:.84,blue:.85}}}, fields:'userEnteredFormat.backgroundColor'}}))})});
+  }
+  if(agregar.length){
+    await gsEsp('/values/'+encodeURIComponent("'"+EI_TAB+"'!A1:K")+':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS', {method:'POST', body:JSON.stringify({values:agregar})});
+    agregar.forEach(row=>log.push([hoyTxt, '(al final)', row[EI_ID], '(fila nueva)', '', row[1], 'Insumo que estaba solo en el gestor']));
+  }
+  await espLogTab(ids, EI_LOG, log);
 }
 
 function pintarEspejo(){
