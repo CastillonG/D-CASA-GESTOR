@@ -1520,7 +1520,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '30dic-a';
+const APP_VERSION = '30dic-b';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -2669,6 +2669,7 @@ function hashStr(s){ let x=5381; for(let i=0;i<s.length;i++) x=((x<<5)+x+s.charC
 const filaArray = (f,sync)=>SHEET_COLS.map(c=> c==='sync'? sync : (f[c]===undefined?'':f[c]));
 
 async function sheetsSync(silencioso){
+  return espejoSync(silencioso); // v30dic-b: Ventas ahora va en la pestaña ⇄ Ventas del espejo (la vieja "Ventas App" queda sin usar)
   if(_sheetsBusy) return;
   if(!gsToken()){ _sheetsEstado = 'Toca “Conectar con Google” para sincronizar'; pintarSheetsCard(); if(!silencioso) sheetsReconectar(); return; }
   _sheetsBusy = true; _sheetsEstado = 'Sincronizando…'; pintarSheetsCard();
@@ -2714,14 +2715,14 @@ async function sheetsSync(silencioso){
     if(!silencioso || e.message==='API') toast(_sheetsEstado, {tipo:'err'});
   }finally{ _sheetsBusy = false; pintarSheetsCard(); }
 }
-function sheetsProgramar(){ if(!gsToken()) return; clearTimeout(_sheetsTimer); _sheetsTimer = setTimeout(()=>sheetsSync(true), 3000); }
-setInterval(()=>{ if(!document.hidden && gsToken()) sheetsSync(true); }, 90000);
+function sheetsProgramar(){ espejoProgramar(4000); }
+// (v30dic-b) la revisión periódica la hace el espejo cada 2 min
 async function pintarSheetsCard(){
   const el = document.getElementById('sheetsCard'); if(!el) return;
   const ok = !!gsToken();
   const api = 'https://console.developers.google.com/apis/api/sheets.googleapis.com/overview?project='+encodeURIComponent(firebaseConfig.projectId||'');
   el.innerHTML = `<div class="card p-3 mb-3 flex items-center justify-between gap-3 flex-wrap"><div class="text-sm"><b>Google Sheets</b>
-      <div class="text-xs" style="color:var(--text-soft)">${ok? esc(_sheetsEstado||'Conectado') : esc(_sheetsEstado||'Desconectado')} · pestaña “${SHEET_TAB}”</div>
+      <div class="text-xs" style="color:var(--text-soft)">${ok? esc(ESP.estado||'Conectado') : 'Desconectado'} · pestaña “⇄ Ventas” del Excel Financiero</div>
       ${/API/.test(_sheetsEstado)?`<div class="text-xs mt-1"><a href="${api}" target="_blank" rel="noopener" style="text-decoration:underline">Activar la API de Google Sheets</a> y vuelve a pulsar Sincronizar.</div>`:''}</div>
     <div class="flex gap-2">${ok? `<button class="btn-soft px-3 py-1.5 text-xs" onclick="sheetsSync(false)">Sincronizar ahora</button>` : `<button class="btn-primary px-3 py-1.5 text-xs" onclick="sheetsReconectar()">Conectar con Google</button>`}</div></div>`;
 }
@@ -2733,7 +2734,7 @@ window.sheetsSync = sheetsSync;
 //  - lo que editas allá (agregar fila, cambiar celdas, casilla "borrar") se guarda aquí en la siguiente revisión (cada 2 min, o al volver a la pestaña),
 //  - si la misma fila cambió en los dos lados desde la última vez, gana el gestor.
 // Lee Firestore con escuchas en vivo (solo cuesta lo que cambia) y la hoja con UNA lectura por vuelta.
-const ESPEJO_ID = '1j4xLmOoI_hyGnZtLvc51YleKzVlL0iETUfmJG1PNbMk';
+const ESPEJO_ID = SHEET_ID; // "Angel´s Dessertz Excel Financiero" (v30dic-b, antes la hoja de respaldo)
 const ESPEJO_COLS = [
   {col:'ventas',       hoja:'⇄ Ventas',       orden:['fecha','fechaProduccion','cliente','tipo','estado','metodoPago','pagado','items','monto','comentario','semanaProduccion','semanaVenta']},
   {col:'producciones', hoja:'⇄ Producciones', orden:['semanaNum','semana','items','entregados']},
