@@ -1520,7 +1520,7 @@ const PALETTE = ['#2e1a0c','#b9772f','#8a6a46','#d9a85c','#8f4a34','#c7a378'];
 
 // ---------- init db ----------
 // >>> PEGA AQUÍ tu firebaseConfig (Firebase → Configuración del proyecto → Tus apps → Web) <<<
-const APP_VERSION = '30dic-b';
+const APP_VERSION = '30dic-c';
 const firebaseConfig = {
   apiKey: "AIzaSyBUS537-dacXcT87qiELA7Ur72oLFGA_WY",
   authDomain: "d-casa-gestor.firebaseapp.com",
@@ -2599,7 +2599,7 @@ let _sheetsTimer = null, _sheetsBusy = false, _sheetsEstado = '';
 function gsToken(){ try{ const o = JSON.parse(sessionStorage.getItem('gs_tok')||'null'); if(o && o.exp>Date.now()) return o.t; }catch(e){} return null; }
 function gsGuardarToken(t){ try{ sessionStorage.setItem('gs_tok', JSON.stringify({t, exp:Date.now()+50*60000})); }catch(e){} }
 function gsLimpiarToken(){ try{ sessionStorage.removeItem('gs_tok'); }catch(e){} }
-function gsAprovedor(){ const p = new window._fb.A.GoogleAuthProvider(); p.addScope('https://www.googleapis.com/auth/spreadsheets'); p.setCustomParameters({login_hint:USER_EMAIL||'', prompt:'consent'}); return p; }
+function gsAprovedor(){ const p = new window._fb.A.GoogleAuthProvider(); p.addScope('https://www.googleapis.com/auth/spreadsheets'); p.setCustomParameters({login_hint:USER_EMAIL||''}); return p; }
 window.sheetsReconectar = async()=>{
   if(!window._fb){ toast('Todavía estoy conectando. Intenta en unos segundos.', {tipo:'warn'}); return; }
   const {A, auth} = window._fb; const prov = gsAprovedor();
@@ -2722,7 +2722,7 @@ async function pintarSheetsCard(){
   const ok = !!gsToken();
   const api = 'https://console.developers.google.com/apis/api/sheets.googleapis.com/overview?project='+encodeURIComponent(firebaseConfig.projectId||'');
   el.innerHTML = `<div class="card p-3 mb-3 flex items-center justify-between gap-3 flex-wrap"><div class="text-sm"><b>Google Sheets</b>
-      <div class="text-xs" style="color:var(--text-soft)">${ok? esc(ESP.estado||'Conectado') : 'Desconectado'} · pestaña “⇄ Ventas” del Excel Financiero</div>
+      <div class="text-xs" style="color:var(--text-soft)">${ok? esc(ESP.estado||'Conectado') : 'Desconectado'} · pestaña “VENTAS” del Excel Financiero · se guarda sola</div>
       ${/API/.test(_sheetsEstado)?`<div class="text-xs mt-1"><a href="${api}" target="_blank" rel="noopener" style="text-decoration:underline">Activar la API de Google Sheets</a> y vuelve a pulsar Sincronizar.</div>`:''}</div>
     <div class="flex gap-2">${ok? `<button class="btn-soft px-3 py-1.5 text-xs" onclick="sheetsSync(false)">Sincronizar ahora</button>` : `<button class="btn-primary px-3 py-1.5 text-xs" onclick="sheetsReconectar()">Conectar con Google</button>`}</div></div>`;
 }
@@ -2736,7 +2736,6 @@ window.sheetsSync = sheetsSync;
 // Lee Firestore con escuchas en vivo (solo cuesta lo que cambia) y la hoja con UNA lectura por vuelta.
 const ESPEJO_ID = SHEET_ID; // "Angel´s Dessertz Excel Financiero" (v30dic-b, antes la hoja de respaldo)
 const ESPEJO_COLS = [
-  {col:'ventas',       hoja:'⇄ Ventas',       orden:['fecha','fechaProduccion','cliente','tipo','estado','metodoPago','pagado','items','monto','comentario','semanaProduccion','semanaVenta']},
   {col:'producciones', hoja:'⇄ Producciones', orden:['semanaNum','semana','items','entregados']},
   {col:'insumos',      hoja:'⇄ Insumos',      orden:['nombre','unidad','existencia','cantidadPresentacion','costo','dondeCompra','link']},
   {col:'sabores',      hoja:'⇄ Recetas',      orden:['nombre','tipo','rinde','items']},
@@ -2748,6 +2747,8 @@ const ESPEJO_COLS = [
   {col:'config',       hoja:'⇄ Ajustes',      orden:[]}
 ];
 const ESPEJO_DETALLE = '⇄ Producción por pieza';
+// Las ventas no tienen pestaña ⇄: se unen directo con la pestaña VENTAS del Excel (ver excelVentasSync)
+const ESPEJO_ESCUCHAR = ESPEJO_COLS.map(c=>c.col).concat(['ventas']);
 const ESP_BORRAR = 'borrar', ESP_SYNC = '_sync (no tocar)';
 const ESP_MAX = 45000, ESP_GRANDE = '(muy grande para una celda: edítalo en el gestor)';
 const ESP = {docs:{}, listo:new Set(), escuchas:false, busy:false, timer:null, estado:'', ultima:0, pendiente:false, errores:0};
@@ -2772,13 +2773,13 @@ function espejoEscuchar(){
   if(ESP.escuchas || !window._fb || !window._fb.F || !window._fb.auth.currentUser) return;
   ESP.escuchas = true;
   const {F, fs} = window._fb;
-  ESPEJO_COLS.forEach(c=>{
-    ESP.docs[c.col] = ESP.docs[c.col] || {};
-    F.onSnapshot(F.collection(fs, c.col), snap=>{
+  ESPEJO_ESCUCHAR.forEach(col=>{
+    ESP.docs[col] = ESP.docs[col] || {};
+    F.onSnapshot(F.collection(fs, col), snap=>{
       const m = {}; snap.docs.forEach(d=>{ m[d.id] = d.data(); });
-      ESP.docs[c.col] = m; ESP.listo.add(c.col);
+      ESP.docs[col] = m; ESP.listo.add(col);
       if(!snap.metadata.hasPendingWrites) espejoProgramar(4000);
-    }, err=>{ console.error('espejo', c.col, err); ESP.listo.add(c.col); });
+    }, err=>{ console.error('espejo', col, err); ESP.listo.add(col); });
   });
 }
 function espejoProgramar(ms){
@@ -2845,7 +2846,7 @@ async function espejoSync(silencioso){
   if(ESP.busy){ ESP.pendiente = true; return; }
   if(!gsToken()){ ESP.estado = ''; pintarEspejo(); if(!silencioso) sheetsReconectar(); return; }
   espejoEscuchar();
-  if(ESPEJO_COLS.some(c=>!ESP.listo.has(c.col))){ espejoProgramar(1500); return; }
+  if(ESPEJO_ESCUCHAR.some(c=>!ESP.listo.has(c))){ espejoProgramar(1500); return; }
   ESP.busy = true; ESP.estado = 'Sincronizando…'; pintarEspejo();
   const cont = {subidas:0, nuevas:0, borradas:0, errores:0};
   try{
@@ -2968,15 +2969,20 @@ async function espejoSync(silencioso){
       if(formato.length) await gsEsp(':batchUpdate', {method:'POST', body:JSON.stringify({requests:formato})}).catch(e=>console.error('espejo formato', e));
       ESP.hDet = hDet;
     }
+    await excelVentasSync(ids, db, cont);
     ESP.ultima = Date.now(); ESP.errores = 0;
     const partes = [];
     if(cont.subidas) partes.push(cont.subidas+' cambios desde la hoja');
     if(cont.nuevas) partes.push(cont.nuevas+' nuevos desde la hoja');
     if(cont.borradas) partes.push(cont.borradas+' borrados desde la hoja');
     if(cont.errores) partes.push(cont.errores+' celdas con listas mal escritas (no se guardaron)');
+    if(cont.evExcel) partes.push(cont.evExcel+' ventas actualizadas en VENTAS');
+    if(cont.evGestor) partes.push(cont.evGestor+' ventas actualizadas desde VENTAS');
+    if(cont.alExcel) partes.push(cont.alExcel+' ventas nuevas agregadas a VENTAS');
     ESP.estado = 'Al día · '+new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'})+(partes.length?' · '+partes.join(', '):'');
     const nuevoAviso = partes.join(', ');
-    if(partes.length && (cont.subidas||cont.nuevas||cont.borradas||nuevoAviso!==ESP.ultAviso)){ toast('Google Sheets: '+nuevoAviso+'.', {tipo: cont.errores?'warn':'ok'}); if(cont.subidas||cont.nuevas||cont.borradas) rePintar(); }
+    const hubo = cont.subidas||cont.nuevas||cont.borradas||cont.evGestor;
+    if(partes.length && (hubo||cont.evExcel||cont.alExcel||nuevoAviso!==ESP.ultAviso)){ toast('Google Sheets: '+nuevoAviso+'.', {tipo: cont.errores?'warn':'ok'}); if(hubo) rePintar(); }
     else if(!silencioso) toast('Google Sheets al día.', {tipo:'ok'});
     ESP.ultAviso = nuevoAviso;
   }catch(e){
@@ -2993,14 +2999,189 @@ async function espejoSync(silencioso){
     if(ESP.pendiente){ ESP.pendiente = false; espejoProgramar(8000); }
   }
 }
+// ================= VENTAS del Excel Financiero ⇄ ventas del gestor (v30dic-c) =================
+// La pestaña VENTAS (la que también llena el bot de WhatsApp) es la misma lista que las ventas del gestor.
+// Cada fila lleva en la columna oculta AD el id de su venta en el gestor y en AE una huella de la última versión sincronizada.
+//  - Fila nueva en VENTAS (sin id)          -> se crea la venta en el gestor.
+//  - Venta nueva en el gestor               -> se inserta arriba en VENTAS (con las fórmulas de COSTO, META y GANANCIA).
+//  - Cambio en un lado                      -> se copia al otro. Si cambió en los dos, gana el gestor.
+//  - Venta borrada en el gestor             -> la fila NO se borra: se pinta de rojo y se anota.
+// Toda celda del Excel que el gestor cambie queda anotada (antes / después) en la pestaña "⇄ Historial VENTAS".
+const EV_TAB = 'VENTAS', EV_LOG = '⇄ Historial VENTAS';
+const EV_ID = 29, EV_SYNC = 30;               // columnas AD y AE
+const EV_LINK_TS = Date.parse('2026-12-30T02:30:00Z'); // ventas del gestor sin fila: se insertan solo si se guardaron después de unir
+const EV_F = ['cliente','monto','tipo','estado','pago','comentario','fecha','fprod'];
+const EV_NOTA = /^(Sin fecha de venta|Revisar:|Tipo original:|Del Excel:)/i;
+const evT = v => v===undefined || v===null ? '' : String(v).trim();
+function evIso(v){
+  if(typeof v==='number' && v>20000 && v<80000) return new Date(Date.UTC(1899,11,30)+Math.round(v)*86400000).toISOString().slice(0,10);
+  const s = evT(v); if(!s) return '';
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})$/); if(m) return new Date().getFullYear()+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');
+  return fechaIso(s);
+}
+const evSerial = iso => Math.round((Date.UTC(+iso.slice(0,4), +iso.slice(5,7)-1, +iso.slice(8,10)) - Date.UTC(1899,11,30))/86400000);
+const evLunes = iso => /^\d{4}-\d{2}-\d{2}$/.test(iso) ? lunesDe(iso) : '';
+const evSemana = iso => /^\d{4}-\d{2}-\d{2}$/.test(iso) ? isoSemana(iso).n : '';
+function evComentario(c){ // separa lo que escribió Angel de las notas automáticas de importación
+  const partes = evT(c).split(' | '); const notas = partes.filter(p=>EV_NOTA.test(p.trim())); const txt = partes.filter(p=>!EV_NOTA.test(p.trim())).join(' | ').trim();
+  return {txt, notas};
+}
+function evCanonX(r){
+  const estado = /merma/i.test(r[7]) ? 'merma' : /pend/i.test(r[7]) ? 'pendiente' : 'venta';
+  return {cliente:evT(r[4]), monto:num(String(r[5]).replace(/[$,]/g,'')), tipo:/punto/i.test(r[6])?'puntoVenta':'personal', estado,
+    pago: estado==='merma' ? '' : /transf/i.test(r[13]) ? 'transferencia' : /efec/i.test(r[13]) ? 'efectivo' : '',
+    comentario:evT(r[8]), fecha:evIso(r[3]), fprod:evLunes(evIso(r[1]))};
+}
+function evCanonD(d){
+  const estado = d.estado==='merma' ? 'merma' : (d.estado==='pendiente' || d.pagado===false) ? 'pendiente' : 'venta';
+  return {cliente:evT(d.cliente), monto:num(d.monto), tipo:d.tipo==='puntoVenta'?'puntoVenta':'personal', estado,
+    pago: estado==='merma' ? '' : /transf/i.test(d.metodoPago||'') ? 'transferencia' : /efec/i.test(d.metodoPago||'') ? 'efectivo' : '',
+    comentario:evComentario(d.comentario).txt, fecha:evT(d.fecha).slice(0,10), fprod:evLunes(evT(d.fechaProduccion).slice(0,10))};
+}
+const evHash = c => 'v1:'+hashStr(JSON.stringify(EV_F.map(k=>c[k])));
+function evMezcla(x, d){ // primera vez: lo más completo de los dos (el Excel manda en nombres y montos)
+  return {cliente:x.cliente||d.cliente, monto:x.monto||d.monto, tipo:x.tipo, estado:(x.estado==='pendiente' && d.estado==='venta') ? 'venta' : x.estado,
+    pago:x.pago||d.pago, comentario:x.comentario||d.comentario, fecha:x.fecha||d.fecha, fprod:x.fprod||d.fprod};
+}
+const EV_TXT = {tipo:{puntoVenta:'Punto de venta', personal:'Venta Personal'}, estado:{venta:'Venta', pendiente:'Pendiente', merma:'Merma'}, pago:{transferencia:'Transf', efectivo:'Efec', '':''}};
+function evCeldas(c, campos, r){ // valores de celda para los campos que cambian: [[col, valor]]
+  const out = [];
+  campos.forEach(k=>{
+    if(k==='cliente') out.push([4, c.cliente]);
+    if(k==='monto') out.push([5, c.monto]);
+    if(k==='tipo') out.push([6, EV_TXT.tipo[c.tipo]]);
+    if(k==='estado') out.push([7, EV_TXT.estado[c.estado]]);
+    if(k==='estado' || k==='pago') out.push([13, c.estado==='merma' ? 'Merma' : EV_TXT.pago[c.pago]]);
+    if(k==='comentario') out.push([8, c.comentario]);
+    if(k==='fecha' && c.fecha){ out.push([3, evSerial(c.fecha)]); if(!r || evT(r[2])==='') out.push([2, evSemana(c.fecha)]); }
+    if(k==='fprod' && c.fprod){ out.push([1, evSerial(c.fprod)]); if(!r || evT(r[0])==='') out.push([0, evSemana(c.fprod)]); }
+  });
+  const vistos = new Set(); return out.filter(([col])=>!vistos.has(col) && vistos.add(col));
+}
+function evDocCambios(c, campos, d){
+  const o = {};
+  campos.forEach(k=>{
+    if(k==='cliente') o.cliente = c.cliente;
+    if(k==='monto') o.monto = c.monto;
+    if(k==='tipo'){ if(c.tipo==='puntoVenta') o.tipo = 'puntoVenta'; else if(!d || d.tipo==='puntoVenta' || !d.tipo) o.tipo = 'personal'; }
+    if(k==='estado'){ if(c.estado==='venta'){ o.estado = 'venta'; o.pagado = true; } else if(c.estado==='pendiente'){ o.estado = 'pendiente'; o.pagado = false; } else o.estado = 'merma'; }
+    if(k==='pago') o.metodoPago = c.pago;
+    if(k==='comentario'){ const n = d ? evComentario(d.comentario).notas : []; o.comentario = [c.comentario, ...n].filter(Boolean).join(' | '); }
+    if(k==='fecha' && c.fecha){ o.fecha = c.fecha; o.semanaVenta = evSemana(c.fecha); }
+    if(k==='fprod' && c.fprod){ o.fechaProduccion = c.fprod; o.semanaProduccion = evSemana(c.fprod); }
+  });
+  return o;
+}
+const evCol = i => { let s = ''; i++; while(i){ const m = (i-1)%26; s = String.fromCharCode(65+m)+s; i = Math.floor((i-1)/26); } return s; };
+
+async function excelVentasSync(ids, db, cont){
+  const sid = ids[EV_TAB]; if(sid===undefined) return;
+  const rango = encodeURIComponent(EV_TAB+'!A1:AE');
+  const leer = async()=> ((await gsEsp('/values/'+rango+'?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER')).values||[]);
+  const filas = await leer();
+  if(evT((filas[0]||[])[EV_ID])!=='id gestor') return; // la pestaña no está preparada: no tocar nada
+  const docs = ESP.docs.ventas || {};
+  const celdas = [], insertar = [], log = [], cambiosDoc = [], rojas = [], esperado = {}; // esperado: fila -> id (para verificar antes de escribir)
+  const hoyTxt = new Date().toLocaleString('es-MX');
+  const enExcel = new Set();
+  const poner = (fila, col, valor, r, motivo, id, campo)=>{
+    if(r && campo && evT(r[col])===evT(valor)) return;
+    celdas.push({range:EV_TAB+'!'+evCol(col)+fila, values:[[valor]]});
+    if(r && campo) log.push([hoyTxt, fila, id, campo, r[col]===undefined?'':r[col], valor, motivo]);
+  };
+  for(let i=1;i<filas.length;i++){
+    const r = filas[i] || [], fila = i+1;
+    const id = evT(r[EV_ID]), prev = evT(r[EV_SYNC]);
+    if(!id){
+      if(evT(r[4])==='' && !num(r[5])) continue;     // fila vacía o de notas
+      const cx = evCanonX(r);
+      const nid = 'xl'+uid();
+      const d = {fecha:cx.fecha||new Date().toISOString().slice(0,10), fechaProduccion:cx.fprod||cx.fecha||'', cliente:cx.cliente, tipo:cx.tipo, estado:cx.estado==='pendiente'?'pendiente':cx.estado,
+        pagado:cx.estado!=='pendiente', metodoPago:cx.pago, monto:cx.monto, comentario:cx.comentario, items:[], sabor:'', cantidad:0, origen:'excel', actualizado:Date.now()};
+      if(d.fecha) d.semanaVenta = evSemana(d.fecha); if(d.fechaProduccion) d.semanaProduccion = evSemana(d.fechaProduccion);
+      cambiosDoc.push([nid, d, false]); docs[nid] = d; enExcel.add(nid); cont.nuevas++;
+      esperado[fila] = '';
+      poner(fila, EV_ID, nid); poner(fila, EV_SYNC, evHash(evCanonX(r)));
+      continue;
+    }
+    enExcel.add(id);
+    const doc = docs[id];
+    if(!doc){
+      if(prev!=='borrada'){ esperado[fila] = id; poner(fila, EV_SYNC, 'borrada'); rojas.push(fila); log.push([hoyTxt, fila, id, '(toda la fila)', '', '', 'Venta borrada en el gestor: la fila se dejó, marcada en rojo']); }
+      continue;
+    }
+    const cx = evCanonX(r), cd = evCanonD(doc);
+    let meta;
+    if(!prev || prev==='borrada') meta = evMezcla(cx, cd);
+    else {
+      const ex = evHash(cx)!==prev, ed = evHash(cd)!==prev;
+      if(!ex && !ed) continue;
+      meta = ed ? cd : cx;
+    }
+    const cambiaX = EV_F.filter(k=>cx[k]!==meta[k] && !((k==='fecha'||k==='fprod') && !meta[k]));
+    const cambiaD = EV_F.filter(k=>cd[k]!==meta[k] && !((k==='fecha'||k==='fprod') && !meta[k]));
+    esperado[fila] = id;
+    if(cambiaX.length){ evCeldas(meta, cambiaX, r).forEach(([col,val])=>poner(fila, col, val, r, prev?'Cambio hecho en el gestor':'Al unir el Excel con el gestor', id, filas[0][col]||evCol(col))); cont.evExcel = (cont.evExcel||0)+1; }
+    if(cambiaD.length){ const o = evDocCambios(meta, cambiaD, doc); o.actualizado = Date.now(); cambiosDoc.push([id, o, true]); Object.assign(doc, o); cont.evGestor = (cont.evGestor||0)+1; }
+    const h = evHash(meta); if(h!==prev) poner(fila, EV_SYNC, h);
+  }
+  // ventas nuevas del gestor que aún no tienen fila
+  Object.entries(docs).forEach(([id, d])=>{
+    if(enExcel.has(id) || !(num(d.actualizado) > EV_LINK_TS)) return;
+    const c = evCanonD(d), fecha = c.fecha || new Date().toISOString().slice(0,10), fprod = c.fprod || evLunes(fecha);
+    insertar.push([evSemana(fprod), evSerial(fprod), evSemana(fecha), evSerial(fecha), c.cliente, c.monto, EV_TXT.tipo[c.tipo], EV_TXT.estado[c.estado], c.comentario,
+      '=SUMIF(PRODUCCION!A:A,A2,PRODUCCION!V:V)', '=MAX(SUMIF(PRODUCCION!A:A,A2,PRODUCCION!W:W),SUMIFS(F:F,A:A,A2,H:H,"<>Merma"))', 0, '=K2-J2',
+      c.estado==='merma' ? 'Merma' : EV_TXT.pago[c.pago], ...Array(EV_ID-14).fill(null), id, evHash({...c, fecha, fprod})]);
+    cont.alExcel = (cont.alExcel||0)+1;
+  });
+  if(!celdas.length && !insertar.length && !cambiosDoc.length) return;
+
+  // 1) gestor (queda en el historial: ↶ Deshacer)
+  if(cambiosDoc.length){
+    bitEtiqueta('Cambios desde la pestaña VENTAS del Excel');
+    for(const [id, d, parcial] of cambiosDoc) await db.collection('ventas').doc(id).set(d, parcial?{merge:true}:undefined);
+  }
+  // 2) Excel: antes de escribir, confirmar que nadie movió filas (p. ej. el bot insertando arriba)
+  if(celdas.length || rojas.length){
+    const ahora = await leer();
+    const movido = Object.entries(esperado).some(([fila, id])=>{ const r = ahora[fila-1]||[]; return evT(r[EV_ID])!==id || (id==='' && evT(r[4])!==evT((filas[fila-1]||[])[4])); });
+    if(movido){ ESP.pendiente = true; throw new Error('EDITANDO'); }
+    for(let i=0;i<celdas.length;i+=500) await gsEsp('/values:batchUpdate', {method:'POST', body:JSON.stringify({valueInputOption:'RAW', data:celdas.slice(i,i+500)})});
+    if(rojas.length) await gsEsp(':batchUpdate', {method:'POST', body:JSON.stringify({requests:rojas.map(f=>({repeatCell:{range:{sheetId:sid, startRowIndex:f-1, endRowIndex:f, startColumnIndex:0, endColumnIndex:14}, cell:{userEnteredFormat:{backgroundColor:{red:.97,green:.84,blue:.85}}}, fields:'userEnteredFormat.backgroundColor'}}))})});
+  }
+  // 3) ventas nuevas del gestor: filas arriba, como las mete el bot
+  if(insertar.length){
+    await gsEsp(':batchUpdate', {method:'POST', body:JSON.stringify({requests:[{insertDimension:{range:{sheetId:sid, dimension:'ROWS', startIndex:1, endIndex:1+insertar.length}, inheritFromBefore:false}}]})});
+    const vals = insertar.map((row, i)=>row.map(v=> typeof v==='string' && v[0]==='=' ? v.replace(/([A-M])2\b/g, '$1'+(i+2)) : v));
+    await gsEsp('/values/'+encodeURIComponent(EV_TAB+'!A2:AE'+(1+insertar.length))+'?valueInputOption=USER_ENTERED', {method:'PUT', body:JSON.stringify({values:vals})});
+    insertar.forEach(row=>log.push([hoyTxt, 2, row[EV_ID], '(fila nueva)', '', row[4]+' · $'+row[5], 'Venta registrada en el gestor']));
+  }
+  // 4) historial de lo que se cambió en el Excel
+  if(log.length){
+    if(ids[EV_LOG]===undefined){
+      const r = await gsEsp(':batchUpdate', {method:'POST', body:JSON.stringify({requests:[{addSheet:{properties:{title:EV_LOG, gridProperties:{frozenRowCount:1}}}}]})});
+      ids[EV_LOG] = r.replies[0].addSheet.properties.sheetId;
+      await gsEsp('/values/'+encodeURIComponent("'"+EV_LOG+"'!A1:G1")+'?valueInputOption=RAW', {method:'PUT', body:JSON.stringify({values:[['cuándo','fila','id gestor','columna','antes','después','por qué']]})});
+    }
+    for(let i=0;i<log.length;i+=1000) await gsEsp('/values/'+encodeURIComponent("'"+EV_LOG+"'!A:G")+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', {method:'POST', body:JSON.stringify({values:log.slice(i,i+1000)})});
+  }
+}
+
 function pintarEspejo(){
   const ok = !!gsToken();
   const html = ok
     ? `<span title="${esc(ESP.estado)}">⇄ Sheets: ${esc(ESP.estado||'conectado')}</span> · <button class="text-xs" style="text-decoration:underline" onclick="espejoSync(false)">sincronizar</button> · <a class="text-xs" style="text-decoration:underline" href="https://docs.google.com/spreadsheets/d/${ESPEJO_ID}/edit" target="_blank" rel="noopener">abrir hoja</a>`
-    : `⇄ Sheets: desconectado · <button class="text-xs" style="text-decoration:underline;font-weight:600" onclick="sheetsReconectar()">conectar</button>`;
+    : `⇄ Sheets: se reconecta solo con tu siguiente toque · <button class="text-xs" style="text-decoration:underline;font-weight:600" onclick="sheetsReconectar()">conectar ahora</button>`;
   const el = document.getElementById('espejoChip'); if(el) el.innerHTML = html;
 }
 window.espejoSync = espejoSync;
+// Si la conexión con Google caducó (dura ~1 h), se renueva sola con el siguiente toque en la página (el navegador solo deja abrir la ventanita de Google tras un toque).
+let _espReconTs = 0;
+document.addEventListener('click', e=>{
+  if(gsToken() || !USER_EMAIL || !window._fb || Date.now()-_espReconTs < 5*60000) return;
+  if(e.target && e.target.closest && e.target.closest('#loginBtn,#logoutBtn')) return;
+  _espReconTs = Date.now(); sheetsReconectar();
+}, true);
 setInterval(()=>{ if(!document.hidden && gsToken()) espejoSync(true); }, 120000);
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && gsToken() && Date.now()-ESP.ultima>30000) espejoProgramar(1000); });
 
